@@ -1,0 +1,59 @@
+# 실기 비행과 그 Isaac 리허설의 비행 표. 리허설과 실기가 같은 절차로 날도록 둘 다 이 표를 읽는다.
+# 실내 비행 (7 x 7 x 4 m 공간) 은 S, HC, HS, VC, VS: 이름이 모양과 경로를 정하고, 제어기와 공격받는 기체는 명령 줄에서
+# 고른다 (uav_up.sh / ground.sh / fetch.sh / Isaac runner: -pos lqi|hinf|mpc|smc = 위치, -att smc|lqi = 자세, -a 1|all|2,3).
+# 자세 루프는 위치 제어기와 따로 고르고 기본은 smc (SMC + DOB, config/attitude.yaml smc, DOB l 5 rad/s) 다.
+# -att lqi 면 attitude LQI. 아래 S1-S4, M1-M8 은 실외 비행이다 (5 m 높이, 변 10 m leader 삼각형: 실내에 들어가지 않는다).
+# 비행마다 이름 하나. scripts/field/uav_up.sh N FLIGHT [--sitl OUT] 과 scripts/field/ground.sh FLIGHT [--sitl OUT] 이
+# 이 파일을 읽으므로 Jetson, 지상 노트북, 리허설이 같은 비행을 한다.
+#   uavs        1 = 단일 추적 (기체 1, ROS_DOMAIN_ID 11), 3 = containment (기체 1, 2, 3 -> 11, 12, 13)
+#   controller  위치 루프 (-pos).  att = 자세 루프 (-att. wiring C: 모든 기체에서 자체 자세 제어기)
+#   attack      운용자의 'a' 키가 공격하는 기체 (multi.attack_uavs): [1] 또는 all
+# Profile: 실기는 field_swarm1 / field_swarm3, 리허설은 sitl_swarm1_local45 / sitl_swarm3_local45
+# (같은 궤적과 배치. scripts/field/node_cmd.py 가 SITL 에서 twin 의 wiring-C 설정을 더한다).
+S1: {uavs: 1, controller: lqi,  att: smc, attack: [1]}
+S2: {uavs: 1, controller: hinf, att: smc, attack: [1]}
+S3: {uavs: 1, controller: mpc,  att: smc, attack: [1]}
+S4: {uavs: 1, controller: smc,  att: smc, attack: [1]}
+M1: {uavs: 3, controller: lqi,  att: smc, attack: [1]}
+M2: {uavs: 3, controller: hinf, att: smc, attack: [1]}
+M3: {uavs: 3, controller: mpc,  att: smc, attack: [1]}
+M4: {uavs: 3, controller: smc,  att: smc, attack: [1]}
+M5: {uavs: 3, controller: lqi,  att: smc, attack: all}
+M6: {uavs: 3, controller: hinf, att: smc, attack: all}
+M7: {uavs: 3, controller: mpc,  att: smc, attack: all}
+M8: {uavs: 3, controller: smc,  att: smc, attack: all}
+
+# ---- 실내 비행 (7 x 7 x 4 m, 저속, 약 2 m 높이). 차지하는 넓이 <= 약 5.7 x 5.7 m, 높이 <= 3.2 m.
+#   H = 수평: 세 기체가 한 높이 (2.0 m), leader 정삼각형 4.5 m -> 기체 간격 1.7 m.
+#   V = 수직 (swarm_layout 'stack'): 두 대는 1.6 m 높이에서 옆으로 1.6 m 떨어지고, 한 대는 그 사이 3.1 m 높이
+#       (위에서 보면 한 줄, 0.8 m 간격). size 0.8 의 근거: Isaac (MPC + 잡음) 에서 0.6 이면 아래 두 대가 0.78-0.91 m 까지
+#       붙어 공격 없이도 min_sep 0.8 에 걸렸고, 0.8 이면 gamma 1.6 / 2 공격에서도 1.29 m 이상을 유지했다
+#   C = room_circle (reference/orbit.py: 반지름 2 m, 1.15 m/s), S (HS / VS 의) = room_square (한 변 4 m, 둥근 모서리,
+#   1.5 m/s). 둘 다 GO 때 기체들이 hover 하는 곳을 중심으로 삼는다 (multi.swarm.centre hover: 지상이 GO 와 함께
+#   기체 평균 위치를 보내고, 삼각형 중심이 거기서 출발해 경로를 돌고 돌아온다). 명령 줄: -r 반지름, -s 한 변,
+#   -l 바퀴 (uav_up.sh, ground.sh, fetch.sh. runner 는 --radius --side --laps). 크기와 속력은 reference/room.py.
+#   속력: 연구실 Q250 실기 비행 (원 1.29 m/s, waypoint 1.61-1.70 m/s) 보다 약 10 % 느리게. laps = GO 한 번의 바퀴 수.
+#   2 바퀴 이상이면 바퀴가 겹치지 않게 바퀴마다 경로가 오른다 (원 +0.4 m, 사각형 +0.5 m, reference/room.py).
+#   이때 VC / VS 의 위 기체는 3.9-4.1 m 까지 올라가 실외용이 된다. 4 m 방에서는 -l 1
+#   Isaac 에는 실제 downwash 가 없다: V 에서 위 기체는 다른 두 대보다 1.5 m 위, 0.6 m 옆을 난다 (여유가 더 필요하면
+#   'size' 를 1.0 으로: 간격 2.0 m, 높이 단 1.0 m). 조종사는 OFFBOARD 전에 각 기체를 자기 높이 근처에서 hover 한다
+#   (V: UAV 1, 2 약 1.6 m, UAV 3 약 3.1 m. H: 모두 약 2 m).
+S:  {uavs: 1, controller: lqi, att: smc, attack: [1], laps: 2, path: room_circle}
+HC: {uavs: 3, controller: lqi, att: smc, attack: [1], layout: equilateral, size: 4.5, height: 2.0, start_r: 2.0, laps: 2, path: room_circle, sets: [multi.swarm.min_sep_m=1.0]}
+HS: {uavs: 3, controller: lqi, att: smc, attack: [1], layout: equilateral, size: 4.5, height: 2.0, start_r: 2.0, laps: 2, path: room_square, sets: [multi.swarm.min_sep_m=1.0]}
+VC: {uavs: 3, controller: lqi, att: smc, attack: [1], layout: stack, size: 0.8, height: 2.1, start_r: 0.0, laps: 2, path: room_circle, sets: [multi.swarm.min_sep_m=0.8]}
+VS: {uavs: 3, controller: lqi, att: smc, attack: [1], layout: stack, size: 0.8, height: 2.1, start_r: 0.0, laps: 2, path: room_square, sets: [multi.swarm.min_sep_m=0.8]}
+# VL = 수직 대형의 직선 비행. hover 점이 선의 가운데다 (실외 잔디밭). 앞 = GO 때 세 기체 머리 방향의 평균
+#   (multi.swarm.heading hover: 지상이 GO 와 함께 보내고, 모든 node 가 선과 leader 배치를 그만큼 돌려 삼각형이 선에
+#   직각으로 선다). -L 길이 [m] (기본 8, 0.2 m/s -> 40 s + ramp). size 0.75: UAV 옆 간격 1.5 m (VS 보다 10 cm 가깝다),
+#   위로 1.5 m. virtual leader 를 함께 그린 논문 꼴 그림: scripts/field/plot_paper.py <run> --flight VL
+VL: {uavs: 3, controller: lqi, att: smc, attack: [1], layout: stack, size: 0.75, height: 2.1, start_r: 0.0, path: room_line, sets: [multi.swarm.min_sep_m=0.8]}
+
+# VU = VS 의 수직 대형이 hover 점에서 열린 U 자를 난다: 앞 9 m, 오른쪽 6 m, 뒤 9 m, 시작점 옆에서 끝나 hold 한다.
+#   앞 = GO 때 세 기체 머리 방향의 평균 (VL 과 같다). 사각형의 속력 (1.5 m/s, 모서리 0.5 m/s), 한 번, 오름 없음
+#   (reference/room.py room_u: 경로 23.3 m, 26 s). -len 앞 구간 [m], -s 옆 구간 [m]. 위치와 자세는 실행마다 고른다:
+#   -pos px4 | lqi | mpc | smc, -att px4 | smc (-pos px4 = PX4 position PID, Isaac 전용, 늘 -att px4 와 함께).
+#   공격: 지상의 'a' 키. Isaac runner 의 --attack-key auto 는 경로 길이의 3/7 .. 5/7 구간에서 누른다
+#   (9 x 6 m 에서 11.25 .. 21.02 s). VU1 = 같은 U 를 한 대로 (시험 비행, 자세 튜닝).
+VU:  {uavs: 3, controller: lqi, att: smc, attack: [], layout: stack, size: 0.8, height: 2.1, start_r: 0.0, laps: 1, path: room_u, sets: [multi.swarm.min_sep_m=0.8]}
+VU1: {uavs: 1, controller: lqi, att: smc, attack: [], laps: 1, path: room_u}

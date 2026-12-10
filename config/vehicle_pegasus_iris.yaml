@@ -1,0 +1,100 @@
+# ros2_pegasus_isaac/isaac_multi.py 가 띄우는 stock Pegasus Iris (Isaac 4.5 + Pegasus v4.5.1, MultirotorConfig() 기본값,
+# PX4 1.16.2 airframe 10015 gazebo-classic_iris). 4 대 비행에서 자체 자세 제어기 (wiring C) 를 쓸 때의 모델이다.
+# 모든 수치는 Pegasus / PX4 소스와 Iris USD 에서 읽은 값이고, 실행 중인 시뮬레이션에서 잰 값은 아직 없다
+# (첫 확인 = 이 값으로 hover).
+# RHUKF 시뮬레이터 run_sim.py 의 기체가 아니다. 그쪽은 config/vehicle_isaac45_local.yaml (1.34 kg, 자기 추력 모델).
+# Q250 파일들과 다르고 중요한 점:
+#   - 추력이 정규화 추력의 2 차식이다 (THR_MDL_FAC 0): T_i = kf (1000 u_i + 100)^2
+#   - PX4 allocator 기하 (CA_ROTOR*) 가 실제 rotor 위치와 다르다: yaw setpoint 가 roll torque 도 만들고
+#     (단위당 +1.48 N m, roll 권한의 30 %) torque setpoint 0 이 torque 0 이 아니다 (hover trim
+#     tau_n = [+0.0051, -0.0224, -0.0001]). normalization.mode isaac_phys 는 물리 사상을 정확히 역산한다.
+name: "Stock Pegasus Iris (Isaac 4.5 local, isaac_multi.py, PX4 airframe 10015)"
+target: isaac45_local
+
+mass:         {value: 1.6186, unit: kg, src: "computed: iris.usd /vehicle/body physics:mass 1.5 + 4 propeller links without MassAPI = PhysX cooked hull volume (2.9236e-5 x2, 3.0071e-5 x2 m^3) x 1000 kg/m^3 = 0.1186 (not measured in a running sim)"}
+g:            {value: 9.80665, unit: m/s^2, src: "PX4 CONSTANTS_ONE_G"}
+inertia:      {value: [0.03471, 0.03139, 0.06265], unit: kg m^2, src: "computed: iris.usd body physics:diagonalInertia (0.029125, 0.029125, 0.055225) + propeller point masses at the joint positions, about the total COM"}
+hover_thrust: {value: 0.58144, unit: "-", src: "computed at plant g 9.81: (sqrt(m g/(4 kf)) - 100)/1000, THR_MDL_FAC 0"}
+C_F:          {value: 41.375, unit: N, src: "computed 4 kf 1100^2 (info only in mode isaac_phys)"}
+G:            {value: [141.5, 137.9, 76.8], unit: rad/s^2 per unit, src: "computed diag(d tau/d tau_n)/I at hover (info only in mode isaac_phys)"}
+
+normalization:
+  mode:    {value: isaac_phys, unit: "-", src: "same chain as vehicle_isaac5_q250.yaml"}
+  thr_min: {value: 0.05, unit: "-", src: "reference node THRUST_MIN (project choice)"}
+  thr_max: {value: 0.90, unit: "-", src: "reference node THRUST_MAX (project choice)"}
+  isaac_phys:
+    kf:            {value: 8.54858e-6, unit: N/(rad/s)^2, src: "Pegasus logic/thrusters/quadratic_thrust_curve.py default (multirotor.py)"}
+    km:            {value: 1.0e-6, unit: N m/(rad/s)^2, src: "Pegasus quadratic_thrust_curve.py default"}
+    w_scale:       {value: 1000.0, unit: rad/s, src: "Pegasus logic/backends/px4_mavlink_backend.py"}
+    w_zero:        {value: 100.0, unit: rad/s, src: "Pegasus px4_mavlink_backend.py"}
+    thr_mdl_fac:   {value: 0.0, unit: "-", src: "PX4 src/lib/mixer_module/motor_params.c default; not set by airframe 10015 or sitl_env.yaml"}
+    ct:            {value: 6.5, unit: "-", src: "PX4 src/modules/control_allocator/module.yaml default"}
+    rotor_xy_ca:   {value: [[0.1515, 0.245], [-0.1515, -0.1875], [0.1515, -0.245], [-0.1515, 0.1875]], unit: m FRD, src: "PX4 ROMFS/px4fmu_common/init.d-posix/airframes/10015_gazebo-classic_iris"}
+    rotor_km:      {value: [0.05, 0.05, -0.05, -0.05], unit: "-", src: "PX4 airframe 10015_gazebo-classic_iris"}
+    rotor_xy_phys: {value: [[0.13711, 0.20660], [-0.12549, -0.21883], [0.13782, -0.20335], [-0.12498, 0.22187]], unit: m FRD rel. total COM, src: "computed: iris.usd joint0..3 physics:localPos0 (body mesh rotated 90 deg about z) minus COM FRD (+0.00048, +0.00013)"}
+    inertia_total: {value: [0.03471, 0.03139, 0.06265], unit: kg m^2, src: "= inertia"}
+
+plant:
+  model:         {value: pegasus_px4, unit: "-", src: "Pegasus quadratic thrust behind the PX4 allocator"}
+  g:             {value: 9.81, unit: m/s^2, src: "isaacsim.core.api physics_context.py default (environment USD not checked)"}
+  kf:            {value: 8.54858e-6, unit: N/(rad/s)^2, src: "Pegasus quadratic_thrust_curve.py"}
+  km:            {value: 1.0e-6, unit: N m/(rad/s)^2, src: "Pegasus quadratic_thrust_curve.py"}
+  w_scale:       {value: 1000.0, unit: rad/s, src: "Pegasus px4_mavlink_backend.py"}
+  w_zero:        {value: 100.0, unit: rad/s, src: "Pegasus px4_mavlink_backend.py"}
+  w_min:         {value: 0.0, unit: rad/s, src: "Pegasus quadratic_thrust_curve.py"}
+  w_max:         {value: 1100.0, unit: rad/s, src: "Pegasus quadratic_thrust_curve.py"}
+  thr_mdl_fac:   {value: 0.0, unit: "-", src: "PX4 motor_params.c default"}
+  ct:            {value: 6.5, unit: "-", src: "PX4 control_allocator module.yaml default"}
+  rotor_xy_ca:   {value: [[0.1515, 0.245], [-0.1515, -0.1875], [0.1515, -0.245], [-0.1515, 0.1875]], unit: m FRD, src: "PX4 airframe 10015_gazebo-classic_iris"}
+  rotor_km:      {value: [0.05, 0.05, -0.05, -0.05], unit: "-", src: "PX4 airframe 10015_gazebo-classic_iris"}
+  rotor_xy_phys: {value: [[0.13711, 0.20660], [-0.12549, -0.21883], [0.13782, -0.20335], [-0.12498, 0.22187]], unit: m FRD rel. total COM, src: "computed (see normalization.isaac_phys.rotor_xy_phys)"}
+  rot_dir_flu:   {value: [-1, -1, 1, 1], unit: "-", src: "Pegasus quadratic_thrust_curve.py"}
+  inertia_total: {value: [0.03471, 0.03139, 0.06265], unit: kg m^2, src: "computed (see inertia)"}
+  motor_tau:     {value: 0.0, unit: s, src: "Pegasus quadratic_thrust_curve.py: instantaneous (only the 4 ms lockstep step)"}
+  drag_body:     {value: [0.50, 0.30, 0.0], unit: N/(m/s), src: "Pegasus logic/vehicles/multirotor.py, dynamics/linear_drag.py"}
+  hover_tau_dist_obs: {value: [0.0, 0.0, 0.0], unit: N m, src: "not measured"}
+  apply_tau_dist: {value: false, unit: "-", src: "this project"}
+  coupling_K:    {value: [0.0, 0.0, 0.0], unit: N m/N, src: "rotor xy already about the total COM"}
+  airmode:       {value: 0, unit: "-", src: "PX4 src/lib/mixer_module/params.c default"}
+
+sensor:
+  att_rate_hz: {value: 100, unit: Hz, src: "SITL DDS 100 Hz cap"}
+  pos_rate_hz: {value: 100, unit: Hz, src: "SITL DDS 100 Hz cap"}
+  gyro_sigma:  {value: [0.0054, 0.0054, 0.0054], unit: rad/s, src: "Pegasus imu.py"}
+  euler_sigma: {value: [0.0, 0.0, 0.0], unit: rad, src: "assumption"}
+  pos_sigma:   {value: [0.0, 0.0, 0.0], unit: m, src: "assumption"}
+  vel_sigma:   {value: [0.0, 0.0, 0.0], unit: m/s, src: "assumption"}
+  delay_s:     {value: 0.0, unit: s, src: "assumption"}
+
+px4_params:
+  MC_ROLL_P:        {value: 6.5, unit: 1/s, src: "PX4 v1.16.2 default"}
+  MC_PITCH_P:       {value: 6.5, unit: 1/s, src: "PX4 v1.16.2 default"}
+  MC_YAW_P:         {value: 2.8, unit: 1/s, src: "PX4 v1.16.2 default"}
+  MC_YAW_WEIGHT:    {value: 0.4, unit: "-", src: "PX4 v1.16.2 default"}
+  MC_ROLLRATE_P:    {value: 0.15, unit: "-", src: "PX4 v1.16.2 default"}
+  MC_ROLLRATE_I:    {value: 0.2, unit: "-", src: "PX4 v1.16.2 default"}
+  MC_ROLLRATE_D:    {value: 0.003, unit: "-", src: "PX4 v1.16.2 default"}
+  MC_ROLLRATE_K:    {value: 1.0, unit: "-", src: "PX4 v1.16.2 default"}
+  MC_PITCHRATE_P:   {value: 0.15, unit: "-", src: "PX4 v1.16.2 default"}
+  MC_PITCHRATE_I:   {value: 0.2, unit: "-", src: "PX4 v1.16.2 default"}
+  MC_PITCHRATE_D:   {value: 0.003, unit: "-", src: "PX4 v1.16.2 default"}
+  MC_PITCHRATE_K:   {value: 1.0, unit: "-", src: "PX4 v1.16.2 default"}
+  MC_YAWRATE_P:     {value: 0.2, unit: "-", src: "PX4 v1.16.2 default"}
+  MC_YAWRATE_I:     {value: 0.1, unit: "-", src: "PX4 v1.16.2 default"}
+  MC_YAWRATE_D:     {value: 0.0, unit: "-", src: "PX4 v1.16.2 default"}
+  MC_YAWRATE_K:     {value: 1.0, unit: "-", src: "PX4 v1.16.2 default"}
+  MC_RR_INT_LIM:    {value: 0.3, unit: "-", src: "copied from vehicle_isaac45_local.yaml, not re-verified for PX4 airframe 10015"}
+  rate_max_deg:     {value: [220.0, 220.0, 200.0], unit: deg/s, src: "PX4 v1.16.2 default"}
+  MPC_ACC_DECOUPLE: {value: 1, unit: "-", src: "PX4 v1.16.2 default"}
+  MPC_TILTMAX_AIR_deg: {value: 45.0, unit: deg, src: "copied from vehicle_isaac45_local.yaml, not re-verified for PX4 airframe 10015"}
+  MPC_THR_MIN:      {value: 0.12, unit: "-", src: "PX4 v1.16.2 default"}
+  MPC_THR_MAX:      {value: 1.0, unit: "-", src: "PX4 v1.16.2 default"}
+  MPC_THR_XY_MARG:  {value: 0.3, unit: "-", src: "PX4 v1.16.2 default"}
+  MPC_XY_P:         {value: 0.95, unit: 1/s, src: "copied from vehicle_isaac45_local.yaml, not re-verified for PX4 airframe 10015"}
+  MPC_Z_P:          {value: 1.0, unit: 1/s, src: "PX4 v1.16.2 default"}
+  MPC_XY_VEL_P_ACC: {value: 1.8, unit: 1/s, src: "copied from vehicle_isaac45_local.yaml, not re-verified for PX4 airframe 10015"}
+  MPC_XY_VEL_I_ACC: {value: 0.4, unit: 1/s^2, src: "PX4 v1.16.2 default"}
+  MPC_XY_VEL_D_ACC: {value: 0.2, unit: "-", src: "PX4 v1.16.2 default"}
+  MPC_Z_VEL_P_ACC:  {value: 4.0, unit: 1/s, src: "PX4 v1.16.2 default"}
+  MPC_Z_VEL_I_ACC:  {value: 2.0, unit: 1/s^2, src: "PX4 v1.16.2 default"}
+  MPC_Z_VEL_D_ACC:  {value: 0.0, unit: "-", src: "PX4 v1.16.2 default"}

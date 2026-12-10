@@ -1,0 +1,77 @@
+# 다중 UAV containment. N 대의 follower 와 F 개의 virtual leader.
+# 각 UAV 는 자기 위치 제어기 (H-inf) 와 자세 제어기를 그대로 쓰고 위치 기준만 바뀐다:
+# UAV i 는 자기가 듣는 UAV 와 leader 의 가중 평균을 따라간다 (controllers/containment.py).
+#
+# Graph: 논문 Fig. 2 는 방향 있는 ring 이다. UAV 1 은 UAV 2 를, 2 는 3 을, 3 은 1 을 듣는다 (화살표 j -> i = "UAV i 가
+# UAV j 를 듣는다"). 그래서 각 UAV 는 자기 leader 와 다른 UAV 하나를 듣고 c = 2, 2, 2 다. 여기서는 같은 규칙을 4 대로 쓴다:
+# UAV i 는 leader L_i 와 UAV i+1 을 듣고 (UAV 4 는 UAV 1), c = 2, 2, 2, 2. leader 번호가 사각형 둘레 순서라 ring 이 변을 따라 돈다:
+#   UAV 1 <- L1, UAV 2          UAV 2 <- L2, UAV 3          UAV 3 <- L3, UAV 4          UAV 4 <- L4, UAV 1
+# 각 UAV 의 자리는 자기 leader 의 8/15 + 다음 leader 들의 4/15, 2/15, 1/15 이고 (W = circ(8, 4, 2, 1)/15, 논문은
+# circ(4, 2, 1)/7), 네 자리는 변 1.79 m 정사각형이다. 비교용 계층 그래프 "사각형의 네 변" (cycle 없음, c = 1, 2, 3, 2;
+# UAV 1 은 L1 위에 서고, UAV 2 와 4 는 UAV 1 을, UAV 3 은 UAV 2 와 4 를 듣는다):
+#   adjacency: [[0,0,0,0],[1,0,0,0],[0,1,0,1],[1,0,0,0]]
+adjacency:                    # 행 i = UAV i (듣는 쪽), 열 j = UAV j.  1 = "UAV i 가 UAV j 를 듣는다"
+  - [0, 1, 0, 0]
+  - [0, 0, 1, 0]
+  - [0, 0, 0, 1]
+  - [1, 0, 0, 0]
+pinning:                      # 행 i = UAV i, 열 f = leader f.  1 = "UAV i 가 leader f 를 듣는다"
+  - [1, 0, 0, 0]
+  - [0, 1, 0, 0]
+  - [0, 0, 1, 0]
+  - [0, 0, 0, 1]
+
+leaders:
+  # 모든 leader 는 궤적 하나 (config/trajectory.yaml, profile 이 helix 를 고른다) 를 일정한 offset 만큼 옮겨 난다.
+  # 논문의 (3,3), (3,7), (7,3) m 직각삼각형에 네 번째 꼭짓점 (7,7) 을 더해 사각형 중심 기준으로 적었다.
+  # 논문은 x = east, y = north 이므로 east 를 오른쪽에 둔 평면도가 논문 그림과 같다.
+  # 번호는 사각형 둘레 순서다: 더한 꼭짓점이 L3 이고 논문의 세 번째 leader (7,3) 가 여기서는 L4 다.
+  home: [0.0, 0.0, -5.0]      # m NED, 공통 궤적의 시작점 (사각형 중심)
+  yaw: 0.0                    # rad, 모든 UAV 가 유지하는 heading
+  offsets:                    # m NED, 공통 궤적점에서의 offset, L1..L4 (논문처럼 같은 높이)
+    - [-2.0, -2.0, 0.0]         # L1  논문 (3, 3)
+    - [2.0, -2.0, 0.0]          # L2  논문 (3, 7)
+    - [2.0, 2.0, 0.0]           # L3  (7, 7), 더한 꼭짓점
+    - [-2.0, 2.0, 0.0]          # L4  논문 (7, 3), 논문의 세 번째 leader
+
+start_p:                      # m NED, 각 UAV 의 시작점 (hover). 논문처럼 leader 사각형 바깥
+  - [-7.0, -6.0, -4.0]
+  - [-3.5, -7.0, -6.0]
+  - [-5.0, -3.0, -4.5]
+  - [-7.5, -1.0, -5.5]
+
+neighbor_trust: 1.0           # beta in [0, 1]: 이웃의 실제 위치를 얼마나 믿는가. 1 = 위 논문 가중치 그대로.
+                              # 1 보다 작으면 각 이웃 가중치의 (1 - beta) 몫이 그 이웃의 자리로 간다 (leader 쪽 가중치.
+                              # leader 는 virtual 이라 기체 안에서 계산되고 공격받거나 끊기지 않는다). 자리와 c 는 그대로다.
+                              # 이웃에 대한 공격은 한 단계마다 beta 배로 줄어 번지고, ring 의 극은 단일 UAV 의 극 쪽으로
+                              # 옮겨 간다 (controllers.containment.trust_weights)
+neighbor_ff: reference        # UAV 가 자기 가속 a_j 로 방송하는 값. r_i_ddot 에 쓴다:
+                              #   reference: 자기 기준 가속 r_j_ddot. 각 UAV 는 자리와 같은 가중치로 leader 들의 가속을
+                              #              받는다. 결합은 논문 그대로다: UAV 가 이웃의 실제 위치를 따라가므로 이웃에
+                              #              대한 공격이 이 UAV 도 움직인다
+                              #   command  : 명령 전체 (r_j_ddot + feedback). feed-forward 가 이웃의 feedback 을 상쇄해
+                              #              각 UAV 는 단일 UAV 루프로 자기 자리 W x0 를 지키고 공격이 위치로 번지지 않는다.
+                              #              대신 local 오차 x_i - r_i 와 제어 노력이 커진다 (scripts/check_containment.py 가 둘 다 출력)
+                              #   none     : 0 (직접 듣는 leader 만 feed-forward)
+attack_uavs: all              # all | UAV 번호 리스트 (1 부터), 예 [1]: 공격 (config/attack.yaml) 을 받는 UAV
+# attack_phase_deg: [0, 90, 180, 270]   # 선택, sine 공격만: UAV 별 공격 위상 [deg].
+                              # 없으면 공격받는 모든 UAV 가 같은 신호를 받는다 (대형이 한 덩어리로 밀린다)
+swarm:                        # 기체별 node 형태 (ros2_pegasus_isaac/swarm_core.py, swarm_node.py). 기체마다 process 하나
+                              # (실기는 Jetson 마다 하나), ROS domain 두 개: 자기 PX4 의 domain 과 공용 domain
+  domain_id: 20               # /swarm/uav<n>/state 의 공용 domain (std_msgs/Float64MultiArray, swarm_core.FIELDS)
+  px4_domain_base: 10         # UAV n 의 PX4 연결: ROS_DOMAIN_ID = UXRCE_DDS_DOM_ID = base + n (11, 12, 13, 14)
+  px4_ns: auto                # auto: SITL instance k>0 은 /px4_k 아래, 실기 FC 는 namespace 없음. 또는 예 "/uav{n}"
+  topic: /swarm/uav{n}/state
+  frame: spawn                # spawn: world = local + start_p (SITL 전용). gps: world = local + 기체 EKF origin
+                              # (ref_lat/ref_lon) 의 `origin` 기준 NED offset
+  origin: uav1                # gps: 'uav1' (UAV 1 의 EKF origin, UAV 1 메시지에 실려 온다) 또는 {lat: , lon: , alt: }
+  use_alt: false              # gps: GNSS 고도로 down offset 을 잡으면 m 단위 오차가 생긴다 -> 각자 local z 를 쓴다
+  stale_s: 0.3                # 이웃의 마지막 메시지부터 받는 쪽 wall time. 넘으면 그 이웃의 자리를 대신 쓴다
+  lost_s: 1.5                 # 넘으면 lost_action
+  lost_action: hold           # hold: PX4 position hold 로 trip | spot: 이웃의 자리로 계속 난다
+  min_sep_m: 1.0              # 공유 상태로 본 두 기체 간격이 이보다 작으면 PX4 hold 로 trip
+  extrapolate: false          # true: 이웃 위치 + 속도 x 나이 (메시지 나이 보상)
+  start_timeout_s: 240.0      # 모두 ready 가 되기를 기다리는 wall 초 (SITL: 넘으면 착륙, field: hold 후 조종사가 착륙)
+  start: auto                 # auto: 모든 기체가 ready 면 출발 | go: 지상국의 GO 도 기다린다
+                              # (python3 -m ros2_pegasus_isaac.swarm_ground: g = GO, h = ALL HOLD. 실기는 go)
+  cmd_topic: /swarm/cmd       # 지상 -> 기체, std_msgs/String "<cmd> <seq> ..." (swarm_core.CMDS), reliable, 반복 전송

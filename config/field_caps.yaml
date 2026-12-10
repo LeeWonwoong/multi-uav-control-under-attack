@@ -1,0 +1,19 @@
+# --mode field (실기) 의 hard cap. main.py 는 실효 설정 (profile + --set + CLI 옵션) 이 하나라도 넘으면 field 실행을
+# 거부한다 (main.field_cap_violations). 이 파일은 어떤 profile 도 include 하지 않고 --set 으로도 바꿀 수 없다.
+# 한계를 바꾸려면 이 파일을 직접 고친다 (검토 대상이 되는 변경).
+# 값은 참고 노드 (docs/reference/singleUAV_offboard_adp.py) 의 안전 한계와 실기 시험 절차에서 왔다.
+max:                                     # 실효 값 <= cap (리스트는 원소별)
+  position.limits.acc_max: 5.0           # m/s^2 (참고 노드 ACC_LIMIT)
+  position.limits.tilt_max_deg: 35.0     # deg (참고 노드 TILT_MAX_DEG)
+  vehicle.normalization.thr_max: 0.90    # 참고 노드 THRUST_MAX
+  node.safety.max_radius: 9.0            # m, 시작점에서의 수평 거리 (실기 비행 반경 9 m)
+  node.safety.max_alt_dev: 3.0           # m, |z - z_start|
+  node.safety.stale_pos_s: 0.3           # s (참고 노드 STALE_SEC)
+  node.safety.att_abort_deg: 15.0        # deg (참고 노드 ATT_ABORT_DEG)
+  attitude.limits.tau_body_max: [0.1752, 0.1752, 0.0148]   # N m (참고 노드 TQ_LIMIT_XY / TQ_LIMIT_Z). 실기 trim 토크를 확인한 뒤에만 올린다
+min:
+  vehicle.normalization.thr_min: 0.05    # 참고 노드 THRUST_MIN
+required_max:                            # 반드시 값이 있고 (null 아님) <= cap
+  node.safety.max_descent_below_start: 2.0   # m, OFFBOARD 시작점 아래로 내려갈 수 있는 거리
+max_if_attack:                           # attack.enabled 일 때만
+  attack.w_max: 0.5                      # m/s^2: 주입기가 |w| 를 attack.w_max 로 자른다 (실기 공격 <= 0.5)

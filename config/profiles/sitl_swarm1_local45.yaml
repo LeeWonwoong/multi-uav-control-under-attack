@@ -1,0 +1,58 @@
+# 1 대 단일 추적. 3 / 4 대와 같은 기체별 node, 지상국, 조종기 경로를 쓴다. 이웃이 없고 leader 가 하나면 containment
+# 기준은 leader 자신이다 (c = 1, r = x0). 그래서 H-inf 추적 법칙은 field_A_track 과 같다. frame start: 조종사가
+# OFFBOARD 로 바꾼 곳에서 궤적이 시작한다 (config/profiles/field_A_track.yaml 과 같은 원: 시작점을 지나는 R 3 m,
+# 한 바퀴 30 s, 0.025 m/s 상승). Isaac: python3 scripts/run_isaac_swarm.py --uavs 1 --start go ...
+name: sitl_swarm1_local45
+target: isaac45_local
+wiring: A
+controller: hinf
+att_controller: px4
+include:
+  vehicle: ../vehicle_isaac45_local.yaml
+  position: ../position.yaml
+  attitude: ../attitude.yaml
+  cmd_filter: ../cmd_filter.yaml
+  attack: ../attack.yaml
+  trajectory: ../trajectory.yaml
+  node: ../node.yaml
+  multi: ../multi.yaml
+  sitl_env: ../sitl_env.yaml
+sim:
+  plant_vehicle: ../vehicle_isaac45_local.yaml
+  plant_hz: 1000
+  duration: 45.0
+  seed: 0
+  ladder: false
+  start_p: [0.0, 0.0, -5.0]
+  start_yaw: 0.0
+  settle_s: 12.0
+  wind: {enable: false, mean_ned: [0.0, 0.0, 0.0], sigma: [0.0, 0.0, 0.0], tau: 2.0, c_drag: 0.0314}
+  diverge_m: 50.0
+  multi_start_timeout_s: 240.0   # 모든 기체가 TRACK 에 들어오기를 기다리는 wall 초. 넘으면 모두 착륙시킨다
+ros:
+  domain_id: 37                 # launcher 자신의 domain (agent, probe). node 들은 multi.swarm 의 domain 을 쓴다
+  localhost_only: false         # XRCE agent 의 DDS participant 가 localhost 전용이 아니라 ROS_LOCALHOST_ONLY=1 인
+                                # node 는 PX4 토픽을 하나도 못 본다. 격리는 domain 37 로 한다
+overrides:
+  position.vel_blend.enabled: true         # 0.3 Hz 아래에서 되먹임 속도를 EKF 위치에 맞춘다 (flight/vel_blend.py; Isaac 잡음 x0.5: 20 -> 13 cm, 여유 -0.6 deg)
+  node.pilot_surrogate.enable: true
+  node.safety.rate_check.enable: true      # 200 Hz 물리 + mean/p99 규칙 (8/12 ms 교대 stream 도 통과)
+  node.safety.stale_pos_s: 0.5             # wall clock. 기체마다 process 하나, UXRCE_DDS_SYNCT=0 (sitl_env.yaml)
+  trajectory.pattern: circle
+  trajectory.circle.radius: 3.0
+  trajectory.circle.period: 30.0
+  trajectory.circle.turns: 2.0
+  trajectory.circle.ramp: 3.0
+  trajectory.circle.helix_rate: 0.025
+  multi.adjacency: [[0]]
+  multi.pinning: [[1]]
+  multi.leaders.home: [0.0, 0.0, -2.5]
+  multi.leaders.offsets: [[0.0, 0.0, 0.0]]
+  multi.start_p: [[0.0, 0.0, -2.5]]
+  multi.attack_phase_deg: [0]
+  multi.swarm.frame: start
+  multi.swarm.gather.enabled: true   # GO 뒤 임무 시각 0 의 자리로 모이고, 모두 2 s 머문 뒤 3 s 더 기다렸다 출발
+  attack.trigger: rc                       # 운용자의 키 'a' (swarm_ground.py), 실기와 같은 규칙
+  attack.rc.source: ground
+  position.drag_ff.scale: 0.83             # 제어기 모델 질량 1.34 kg, 여기서 나는 stock Iris 1.62 kg: K_b v / m
+  position.smc.dob.tau_in: 0.2             # PX4 자세 루프가 자체 자세 제어기보다 느리다 (그 지연에 대한 DOB 모델)

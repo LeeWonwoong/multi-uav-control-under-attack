@@ -1,0 +1,81 @@
+# Vehicle: 실기 Q250 (Pixhawk 6C mini + Jetson Orin Nano), PX4 v1.16.2 저대역 펌웨어 기준.
+# "plant" 블록은 오프라인 점검용 numpy 근사다 (Isaac 아님). src 의 "reference node" = docs/reference/singleUAV_offboard_adp.py.
+name: "Q250 (measured)"
+target: real_q250
+
+mass:         {value: 1.34, unit: kg, src: "reference node VEHICLES['real'] (scale, incl. Jetson cable)"}
+g:            {value: 9.8, unit: m/s^2, src: "reference node G_ACC"}
+inertia:      {value: [0.0169, 0.020, 0.0369], unit: kg m^2, src: "reference node VEHICLES['real'], nominal, not measured"}
+hover_thrust: {value: 0.33, unit: "-", src: "reference node VEHICLES['real'] (voltage dependent, u_h ~ 4.975/V)"}
+C_F:          {value: 40.2, unit: N, src: "reference node VEHICLES['real']"}
+G:            {value: [192.5, 164.0, 37.3], unit: rad/s^2 per unit, src: "reference node VEHICLES['real']: autotune sum(b)/dt (yaw +-20 %)"}
+
+normalization:
+  mode:    {value: real_G, unit: "-", src: "reference node RealPlatform.normalize"}
+  thr_min: {value: 0.05, unit: "-", src: "reference node THRUST_MIN"}
+  thr_max: {value: 0.90, unit: "-", src: "reference node THRUST_MAX"}
+  real_G:   # 모터 예측 (u_motor_pred) 과 한계 검사에만 쓰는 기하
+    rotor_xy_ca: {value: [[0.11, 0.11], [-0.11, -0.11], [0.11, -0.11], [-0.11, 0.11]], unit: m FRD, src: "real UAV log CA_ROTORi_PX/PY"}
+    rotor_km:    {value: [0.05, 0.05, -0.05, -0.05], unit: "-", src: "real UAV log CA_ROTORi_KM"}
+    ct:          {value: 6.5, unit: "-", src: "PX4 default"}
+    thr_mdl_fac: {value: 0.0, unit: "-", src: "real UAV log THR_MDL_FAC 0"}
+
+plant:   # numpy 전용
+  model:         {value: linear_px4, unit: "-", src: "this project: per-rotor force f_i = (C_F/4) u_i after lag (THR_MDL_FAC 0)"}
+  g:             {value: 9.80665, unit: m/s^2, src: "standard gravity"}
+  C_F:           {value: 40.2, unit: N, src: "reference node VEHICLES['real']"}
+  thr_mdl_fac:   {value: 0.0, unit: "-", src: "real UAV log"}
+  ct:            {value: 6.5, unit: "-", src: "PX4 default"}
+  rotor_xy_ca:   {value: [[0.11, 0.11], [-0.11, -0.11], [0.11, -0.11], [-0.11, 0.11]], unit: m FRD, src: "real UAV log CA_ROTORi_PX/PY"}
+  rotor_km:      {value: [0.05, 0.05, -0.05, -0.05], unit: "-", src: "real UAV log"}
+  rotor_xy_phys: {value: [[0.11, 0.11], [-0.11, -0.11], [0.11, -0.11], [-0.11, 0.11]], unit: m FRD, src: "assumed = CA geometry (real arm length unconfirmed)"}
+  inertia_total: {value: [0.0169, 0.020, 0.0369], unit: kg m^2, src: "reference node VEHICLES['real'], nominal"}
+  yaw_km_eff_m:  {value: 0.0342, unit: m, src: "derived G_z*I_z/C_F = 37.3*0.0369/40.2"}
+  motor_tau:     {value: 0.023, unit: s, src: "real UAV autotune a2 ~0.67 -> tau ~23 ms"}
+  drag_body:     {value: [0.35, 0.40, 0.0], unit: N/(m/s), src: "RHUKF simulator calibration drag (x unconfirmed: 0.352 vs 0.176)"}
+  coupling_K:    {value: [0.00182, 0.0121, -0.00195], unit: N m/N, src: "RHUKF simulator calibration (torque = K * F_total)"}
+  hover_tau_dist_obs: {value: [0.0, 0.0, 0.0], unit: N m, src: "covered by coupling_K"}
+  apply_tau_dist: {value: false, unit: "-", src: "this project"}
+  airmode:       {value: 0, unit: "-", src: "PX4 default"}
+
+sensor:
+  att_rate_hz: {value: 20, unit: Hz, src: "lab low-bandwidth firmware topic list"}
+  pos_rate_hz: {value: 20, unit: Hz, src: "lab low-bandwidth firmware topic list"}
+  gyro_sigma:  {value: [0.066, 0.070, 0.044], unit: rad/s, src: "real UAV hover log, raw gyro sigma"}
+  euler_sigma: {value: [0.0, 0.0, 0.0], unit: rad, src: "assumption"}
+  pos_sigma:   {value: [0.0, 0.0, 0.0], unit: m, src: "assumption"}
+  vel_sigma:   {value: [0.0, 0.0, 0.0], unit: m/s, src: "assumption"}
+  delay_s:     {value: 0.0, unit: s, src: "unmeasured (uXRCE cycle max 25 ms)"}
+
+px4_params:
+  MC_ROLL_P:        {value: 6.5, unit: 1/s, src: "real UAV log = PX4 v1.16.2 default"}
+  MC_PITCH_P:       {value: 6.5, unit: 1/s, src: "real UAV log"}
+  MC_YAW_P:         {value: 2.8, unit: 1/s, src: "real UAV log"}
+  MC_YAW_WEIGHT:    {value: 0.4, unit: "-", src: "real UAV log"}
+  MC_ROLLRATE_P:    {value: 0.15, unit: "-", src: "real UAV log"}
+  MC_ROLLRATE_I:    {value: 0.2, unit: "-", src: "real UAV log"}
+  MC_ROLLRATE_D:    {value: 0.003, unit: "-", src: "real UAV log"}
+  MC_ROLLRATE_K:    {value: 1.0, unit: "-", src: "real UAV log"}
+  MC_PITCHRATE_P:   {value: 0.15, unit: "-", src: "real UAV log"}
+  MC_PITCHRATE_I:   {value: 0.2, unit: "-", src: "real UAV log"}
+  MC_PITCHRATE_D:   {value: 0.003, unit: "-", src: "real UAV log"}
+  MC_PITCHRATE_K:   {value: 1.0, unit: "-", src: "real UAV log"}
+  MC_YAWRATE_P:     {value: 0.2, unit: "-", src: "real UAV log"}
+  MC_YAWRATE_I:     {value: 0.1, unit: "-", src: "real UAV log"}
+  MC_YAWRATE_D:     {value: 0.0, unit: "-", src: "real UAV log"}
+  MC_YAWRATE_K:     {value: 1.0, unit: "-", src: "real UAV log"}
+  MC_RR_INT_LIM:    {value: 0.3, unit: "-", src: "real UAV log (one log had a leftover 1.0: check every ulog)"}
+  rate_max_deg:     {value: [220.0, 220.0, 200.0], unit: deg/s, src: "real UAV log"}
+  MPC_ACC_DECOUPLE: {value: 1, unit: "-", src: "real UAV log"}
+  MPC_TILTMAX_AIR_deg: {value: 45.0, unit: deg, src: "real UAV log"}
+  MPC_THR_MIN:      {value: 0.12, unit: "-", src: "real UAV log"}
+  MPC_THR_MAX:      {value: 1.0, unit: "-", src: "real UAV log"}
+  MPC_THR_XY_MARG:  {value: 0.3, unit: "-", src: "PX4 v1.16.2 default; same in the real UAV log"}
+  MPC_XY_P:         {value: 0.95, unit: 1/s, src: "real UAV log"}
+  MPC_Z_P:          {value: 1.0, unit: 1/s, src: "real UAV log"}
+  MPC_XY_VEL_P_ACC: {value: 1.8, unit: 1/s, src: "real UAV log"}
+  MPC_XY_VEL_I_ACC: {value: 0.4, unit: 1/s^2, src: "real UAV log"}
+  MPC_XY_VEL_D_ACC: {value: 0.2, unit: "-", src: "real UAV log"}
+  MPC_Z_VEL_P_ACC:  {value: 4.0, unit: 1/s, src: "real UAV log"}
+  MPC_Z_VEL_I_ACC:  {value: 2.0, unit: 1/s^2, src: "real UAV log"}
+  MPC_Z_VEL_D_ACC:  {value: 0.0, unit: "-", src: "real UAV log"}

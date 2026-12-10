@@ -1,0 +1,34 @@
+# 실기 wiring C. field_c_allowed: true 가 아니면 거부한다. true 로 바꾸는 조건: attitude 와 angular_velocity 를
+# 100 Hz 이상 내는 펌웨어, 잰 지터 p99 <= 10 ms, SITL 에서 같은 구성 확인.
+name: field_C
+target: real_q250
+wiring: C
+controller: baseline_pd
+field_c_allowed: false
+include:
+  vehicle: ../vehicle_real_q250.yaml
+  position: ../position.yaml
+  attitude: ../attitude.yaml
+  cmd_filter: ../cmd_filter.yaml
+  attack: ../attack.yaml
+  trajectory: ../trajectory.yaml
+  node: ../node.yaml
+sim:
+  plant_vehicle: ../vehicle_real_q250.yaml
+  plant_hz: 1000
+  duration: 60.0
+  seed: 0
+  ladder: true
+  start_p: [0.0, 0.0, -2.5]
+  start_yaw: 0.0
+  settle_s: 3.0
+  wind: {enable: false, mean_ned: [0.0, 0.0, 0.0], sigma: [0.0, 0.0, 0.0], tau: 2.0, c_drag: 0.0314}
+  diverge_m: 50.0
+overrides:
+  node.pilot_surrogate.enable: false
+  node.safety.max_radius: 9.0
+  node.safety.max_alt_dev: 2.5           # m, |z - z_start| (상한 3.0, config/field_caps.yaml)
+  node.safety.max_descent_below_start: 1.5   # m, OFFBOARD 시작점 아래로 이만큼이면 trip (2.5 m 에서 시작하면 지면 위 1.0 m)
+  attack.w_max: 0.5                      # m/s^2, 실기 공격의 |w| clip (<= 0.5, 상한은 field_caps.yaml)
+  trajectory.pattern: hover
+  attack.enabled: false

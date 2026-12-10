@@ -1,0 +1,57 @@
+# ROS 2 controller node (ros2_pegasus_isaac/node.py). ROS 를 쓰지 않는 flight/* 도 읽는다.
+# "참고 노드" = docs/reference/singleUAV_offboard_adp.py.
+state_source: split            # split (local_position + attitude + angular_velocity, 참고 노드 방식) | odometry (vehicle_odometry)
+att_trigger: vehicle_attitude  # vehicle_attitude (새 샘플마다 한 틱, PX4 시각) | timer (attitude.rate_hz wall timer:
+                               # 진단 전용. SITL 에서는 궤적이 1/RTF 배 빨리 흐른다. main.py 가 경고한다)
+stream_gate: user_intention    # user_intention (nav_state 또는 user_intention 이 OFFBOARD 일 때만 setpoint) | always (참고 노드 방식)
+                               # 어느 쪽이든 이 node 가 기체를 "armed 이고 OFFBOARD 아님" 으로 본 적이 없으면 OCM 도
+                               # 보내지 않는다 (시작 때 이미 OFFBOARD 면 다른 제어기의 것이다)
+qos:                           # 참고 노드와 같다
+  reliability: best_effort
+  durability: transient_local
+  depth: 5
+topics:
+  resolve_timeout_s: 5.0       # /fmu/out/vehicle_status* 가 나타나기를 기다린 뒤 모든 이름 (_v<N> 접미사) 을 정한다
+procedure:                     # 참고 노드 ALIGN_TIME, TQ_START_TIME
+  align_time: 2.0
+  tq_start_time: 5.0
+safety:
+  stale_pos_s: 0.3             # 참고 노드 STALE_SEC
+  invalid_pos_s: 0.5           # ALIGN / TRACK 중 vehicle_local_position xy_valid / z_valid 가 이만큼 false 면 trip (HOLD)
+  stale_att_s: 0.05            # wiring C/D: attitude 와 angular-velocity 샘플의 나이 한계 (wall clock), 그리고
+                               # 두 샘플의 timestamp_sample 차이 한계 (state_source split)
+  att_abort_deg: 15.0          # 참고 노드 ATT_ABORT_DEG (C/D 만)
+  max_radius: 25.0             # m, 시작점에서의 수평 거리
+  max_alt_dev: 15.0            # m, |z - z_start|
+  max_descent_below_start: null  # m, 시작점 아래로 (NED +z) 이만큼 내려가면 trip. null = max_alt_dev 만 본다
+  watchdog_hz: 20
+  rate_check:                  # IDLE 에서 샘플 주기를 잰다 (연속 PX4 stamp). 다음을 못 채우면 시작을 거부 (IDLE 유지,
+    enable: true               # 발행 없음): mean(attitude 주기) = dt_att +-mean_tol, p99 <= p99_ratio * dt_att,
+    min_samples: 50            # mean(position 샘플 주기) <= (1+mean_tol) dt_pos, p99 <= p99_ratio * dt_pos.
+    mean_tol: 0.10             # 예: 20 Hz 저대역 펌웨어, 70 Hz 로 포화된 serial link 는 거부. Isaac 4 ms 물리의
+    p99_ratio: 2.0             # 8/12 ms 교대 샘플은 통과한다
+rate_monitor:                  # PX4 시각 window_s 마다 '# rates' CSV 줄과 상태 줄. 추적 중 attitude 틱이 att_hz +-mean_tol 을
+  window_s: 5.0                # 벗어나거나 PX4 stamp 가 튀면 경고한다 (trip 아님)
+pilot_surrogate:               # SITL 전용 대리 조종사 (참고 노드). field 모드는 enable: true 를 거부한다
+  enable: false                # node 시작 때 기체가 이미 ARMED 면 실패로 끝낸다: 자기가 시동한 기체만 날리고,
+  takeoff_alt: 5.0             # 다른 사람의 기체에 TAKEOFF/LAND 를 보내지 않는다
+  hold_before_land: 3.0
+  timeout: {data: 60.0, wait: 60.0, arm: 30.0, takeoff: 15.0, climb: 60.0, offboard: 10.0, start: 10.0, land: 20.0}
+px4_baseline:                  # wiring px4 (PX4 자체 position controller 가 기준을 따라 난다)
+  acc_ff: true                 # true: 기준의 위치 + 속도 + 가속, false: 위치 + 속도
+  attack: false                # SITL 전용 (PX4 position PID 비교 실행): true 면 attack w 를 그 setpoint 의
+                               # 가속 feed-forward 에 더한다 (PX4 의 명령이 a_PX4 + w 가 된다)
+link_delay:                    # SITL 전용, wiring C: 실기의 Jetson - FC 링크 지연을 다시 넣는다
+  ms: 0.0                      # thrust / torque 메시지마다 이만큼 잡아 두었다가 보낸다 (0 = 바로 보냄)
+  jitter_ms: 0.0               # 메시지마다 + |normal(0, jitter_ms)| (중앙값 0.67 배, p95 1.96 배). 0 = 없음
+  max_ms: null                 # ms + 추가분의 상한 (null = 없음)
+  seed: 0                      # swarm node 는 기체 번호를 더한다 (기체마다 따로 뽑는다)
+handover:
+  trim_from_px4_torque_sp: true   # AttitudeController.reset(trim_body=...) 를 /fmu/out/vehicle_torque_setpoint 평균으로
+  trim_window_s: 1.0              # (정규화 값 -> N m, Normalizer.denormalize). 토픽이 없으면 None
+log:
+  dir: results
+  status_period: 2.0
+debug:
+  enable: false                # PlotJuggler 용 /uavctl/* 토픽 (제어 경로에는 쓰지 않는다)
+  decimate: 1

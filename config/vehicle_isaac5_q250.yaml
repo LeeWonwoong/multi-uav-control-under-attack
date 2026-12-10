@@ -1,0 +1,97 @@
+# Vehicle: Isaac Sim 5.1 + Pegasus v5.1 + PX4 v1.16.2 참고 스택의 Q250 등가 플랜트.
+# 잎 노드 형식은 {value, unit, src}. 모든 잎에 src 가 있어야 한다 (tests/test_params.py).
+# src 의 "reference node" = docs/reference/singleUAV_offboard_adp.py, "reference launcher" = docs/reference/isaac_pegasus_q250.py,
+# "computed" = 이 파일의 다른 값에서 계산한 값.
+name: "Q250 (Isaac 5.1 equivalent)"
+target: isaac5_q250
+
+mass:         {value: 1.34, unit: kg, src: "reference node VEHICLES['isaac']; reference launcher: body 1.222 + props ~0.118"}
+g:            {value: 9.8, unit: m/s^2, src: "reference node G_ACC (PX4 uses 9.80665, 0.07 % apart)"}
+inertia:      {value: [0.0219, 0.0226, 0.0369], unit: kg m^2, src: "reference node VEHICLES['isaac'] and I_TOTAL; reference launcher totals incl. props"}
+hover_thrust: {value: 0.33468, unit: "-", src: "computed at plant g 9.81: x = (sqrt(m g/(4 kf)) - 100)/1000, u = 0.78 x^2 + 0.22 x (numpy hover 0.33467); the reference node rounds to 0.335 (+0.1 % = 1 cm hover offset)"}
+C_F:          {value: 40.2, unit: N, src: "computed 4*kf*1100^2 = 40.2000"}
+G:            {value: [192.3, 164.3, 37.31], unit: rad/s^2 per unit, src: "computed 1/diag(dtau_n/dtau_b)/I at hover"}
+
+normalization:
+  mode:    {value: isaac_phys, unit: "-", src: "reference node IsaacPlatform.normalize"}
+  thr_min: {value: 0.05, unit: "-", src: "reference node THRUST_MIN"}
+  thr_max: {value: 0.90, unit: "-", src: "reference node THRUST_MAX"}
+  isaac_phys:
+    kf:            {value: 8.3058e-6, unit: N/(rad/s)^2, src: "reference node; reference launcher"}
+    km:            {value: 3.24e-7, unit: N m/(rad/s)^2, src: "reference node; reference launcher"}
+    w_scale:       {value: 1000.0, unit: rad/s, src: "reference node: Pegasus w = 1000 x + 100"}
+    w_zero:        {value: 100.0, unit: rad/s, src: "reference node"}
+    thr_mdl_fac:   {value: 0.78, unit: "-", src: "reference node, PX4 THR_MDL_FAC"}
+    ct:            {value: 6.5, unit: "-", src: "reference node, CA_ROTORi_CT default"}
+    rotor_xy_ca:   {value: [[0.1515, 0.245], [-0.1515, -0.1875], [0.1515, -0.245], [-0.1515, 0.1875]], unit: m FRD, src: "reference node; PX4 ROMFS airframe 10016_none_iris"}
+    rotor_km:      {value: [0.05, 0.05, -0.05, -0.05], unit: "-", src: "reference node, CA_ROTORi_KM"}
+    rotor_xy_phys: {value: [[0.13702, 0.20658], [-0.12558, -0.21885], [0.13773, -0.20338], [-0.12508, 0.22184]], unit: m FRD rel. total COM, src: "reference node"}
+    inertia_total: {value: [0.0219, 0.0226, 0.0369], unit: kg m^2, src: "reference node I_TOTAL"}
+
+plant:   # numpy 검증 플랜트 (plant/quad.py), reference launcher 의 기체를 모델링한다
+  model:         {value: pegasus_px4, unit: "-", src: "reference launcher (Pegasus quadratic thrust + lag) behind the PX4 allocator"}
+  g:             {value: 9.81, unit: m/s^2, src: "Isaac PhysX default scene gravity (unverified for the Pegasus world)"}
+  kf:            {value: 8.3058e-6, unit: N/(rad/s)^2, src: "reference launcher"}
+  km:            {value: 3.24e-7, unit: N m/(rad/s)^2, src: "reference launcher"}
+  w_scale:       {value: 1000.0, unit: rad/s, src: "reference node; Pegasus px4_mavlink_backend.py"}
+  w_zero:        {value: 100.0, unit: rad/s, src: "reference node"}
+  w_min:         {value: 0.0, unit: rad/s, src: "reference launcher min_rotor_velocity"}
+  w_max:         {value: 1100.0, unit: rad/s, src: "reference launcher max_rotor_velocity"}
+  thr_mdl_fac:   {value: 0.78, unit: "-", src: "reference node"}
+  ct:            {value: 6.5, unit: "-", src: "reference node"}
+  rotor_xy_ca:   {value: [[0.1515, 0.245], [-0.1515, -0.1875], [0.1515, -0.245], [-0.1515, 0.1875]], unit: m FRD, src: "reference node"}
+  rotor_km:      {value: [0.05, 0.05, -0.05, -0.05], unit: "-", src: "reference node"}
+  rotor_xy_phys: {value: [[0.13702, 0.20658], [-0.12558, -0.21885], [0.13773, -0.20338], [-0.12508, 0.22184]], unit: m FRD rel. total COM, src: "reference node"}
+  rot_dir_flu:   {value: [-1, -1, 1, 1], unit: "-", src: "reference launcher rot_dir (FLU); yaw sign FRD = -rot_dir = [+1,+1,-1,-1]"}
+  inertia_total: {value: [0.0219, 0.0226, 0.0369], unit: kg m^2, src: "reference node; reference launcher"}
+  body_mass:     {value: 1.222, unit: kg, src: "reference launcher (info only, plant uses total mass)"}
+  body_inertia:  {value: [0.0165, 0.0206, 0.0295], unit: kg m^2, src: "reference launcher (info only)"}
+  motor_tau:     {value: 0.014, unit: s, src: "reference launcher; lag w += dt/(tau+dt)(w_cmd-w)"}
+  drag_body:     {value: [0.35, 0.40, 0.0], unit: N/(m/s), src: "reference launcher; body frame, ground velocity (Pegasus linear_drag.py)"}
+  rotor_xy_body_origin: {value: [[0.1380, 0.2067], [-0.1251, -0.2188], [0.1380, -0.2026], [-0.1242, 0.2223]], unit: m FRD, src: "reference launcher (info)"}
+  hover_tau_dist_obs: {value: [0.0036, -0.0081, 0.0], unit: N m, src: "reference launcher, observed hover disturbance"}
+  apply_tau_dist: {value: false, unit: "-", src: "this project: optional numpy disturbance, off by default"}
+  coupling_K:    {value: [0.0, 0.0, 0.0], unit: N m/N, src: "none in Isaac 5.1 (rotor xy already about the total COM, reference node)"}
+  airmode:       {value: 0, unit: "-", src: "PX4 MC_AIRMODE default 0 (sequential desaturation, airmode disabled)"}
+
+sensor:
+  att_rate_hz: {value: 100, unit: Hz, src: "DDS out cap 100 Hz (PX4 dds_topics.h.em)"}
+  pos_rate_hz: {value: 100, unit: Hz, src: "DDS out cap 100 Hz"}
+  gyro_sigma:  {value: [0.0054, 0.0054, 0.0054], unit: rad/s, src: "Pegasus imu.py noise density at 250 Hz"}
+  euler_sigma: {value: [0.0, 0.0, 0.0], unit: rad, src: "EKF2 output treated as clean (assumption)"}
+  pos_sigma:   {value: [0.0, 0.0, 0.0], unit: m, src: "assumption (EKF2 output)"}
+  vel_sigma:   {value: [0.0, 0.0, 0.0], unit: m/s, src: "assumption (EKF2 output)"}
+  delay_s:     {value: 0.0, unit: s, src: "assumption; robustness sweeps use 0-25 ms"}
+
+px4_params:   # plant/px4_inner.py 가 쓴다 (wiring A / att 모사). PX4 기본값
+  MC_ROLL_P:        {value: 6.5, unit: 1/s, src: "PX4 v1.16.2 default (mc_att_control_params.c)"}
+  MC_PITCH_P:       {value: 6.5, unit: 1/s, src: "PX4 v1.16.2 default (mc_att_control_params.c)"}
+  MC_YAW_P:         {value: 2.8, unit: 1/s, src: "PX4 v1.16.2 default (mc_att_control_params.c)"}
+  MC_YAW_WEIGHT:    {value: 0.4, unit: "-", src: "PX4 v1.16.2 default (mc_att_control_params.c)"}
+  MC_ROLLRATE_P:    {value: 0.15, unit: "-", src: "PX4 v1.16.2 default (mc_rate_control_params.c)"}
+  MC_ROLLRATE_I:    {value: 0.2, unit: "-", src: "PX4 v1.16.2 default"}
+  MC_ROLLRATE_D:    {value: 0.003, unit: "-", src: "PX4 v1.16.2 default"}
+  MC_ROLLRATE_K:    {value: 1.0, unit: "-", src: "PX4 v1.16.2 default"}
+  MC_PITCHRATE_P:   {value: 0.15, unit: "-", src: "PX4 v1.16.2 default"}
+  MC_PITCHRATE_I:   {value: 0.2, unit: "-", src: "PX4 v1.16.2 default"}
+  MC_PITCHRATE_D:   {value: 0.003, unit: "-", src: "PX4 v1.16.2 default"}
+  MC_PITCHRATE_K:   {value: 1.0, unit: "-", src: "PX4 v1.16.2 default"}
+  MC_YAWRATE_P:     {value: 0.2, unit: "-", src: "PX4 v1.16.2 default"}
+  MC_YAWRATE_I:     {value: 0.1, unit: "-", src: "PX4 v1.16.2 default"}
+  MC_YAWRATE_D:     {value: 0.0, unit: "-", src: "PX4 v1.16.2 default"}
+  MC_YAWRATE_K:     {value: 1.0, unit: "-", src: "PX4 v1.16.2 default"}
+  MC_RR_INT_LIM:    {value: 0.3, unit: "-", src: "PX4 v1.16.2 default (RR/PR/YR int limits)"}
+  rate_max_deg:     {value: [220.0, 220.0, 200.0], unit: deg/s, src: "PX4 v1.16.2 default MC_ROLLRATE_MAX/PITCHRATE_MAX/YAWRATE_MAX"}
+  MPC_ACC_DECOUPLE: {value: 1, unit: "-", src: "PX4 v1.16.2 default (limits_params.c)"}
+  MPC_TILTMAX_AIR_deg: {value: 45.0, unit: deg, src: "PX4 v1.16.2 default; RHUKF simulator also 45"}
+  MPC_THR_MIN:      {value: 0.12, unit: "-", src: "PX4 v1.16.2 default"}
+  MPC_THR_MAX:      {value: 1.0, unit: "-", src: "PX4 v1.16.2 default"}
+  MPC_THR_XY_MARG:  {value: 0.3, unit: "-", src: "PX4 v1.16.2 default; same in the real UAV log"}
+  MPC_XY_P:         {value: 0.95, unit: 1/s, src: "PX4 v1.16.2 default"}
+  MPC_Z_P:          {value: 1.0, unit: 1/s, src: "PX4 v1.16.2 default"}
+  MPC_XY_VEL_P_ACC: {value: 1.8, unit: 1/s, src: "PX4 v1.16.2 default"}
+  MPC_XY_VEL_I_ACC: {value: 0.4, unit: 1/s^2, src: "PX4 v1.16.2 default"}
+  MPC_XY_VEL_D_ACC: {value: 0.2, unit: "-", src: "PX4 v1.16.2 default"}
+  MPC_Z_VEL_P_ACC:  {value: 4.0, unit: 1/s, src: "PX4 v1.16.2 default"}
+  MPC_Z_VEL_I_ACC:  {value: 2.0, unit: 1/s^2, src: "PX4 v1.16.2 default"}
+  MPC_Z_VEL_D_ACC:  {value: 0.0, unit: "-", src: "PX4 v1.16.2 default"}

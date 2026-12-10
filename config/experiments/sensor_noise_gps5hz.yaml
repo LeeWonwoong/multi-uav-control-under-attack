@@ -1,0 +1,193 @@
+# Use with: run_isaac_swarm.py --sensor-noise real --sensor-noise-file config/experiments/sensor_noise_gps5hz.yaml
+# Rebuild / check: config/sensor_noise.yaml 을 복사하고 real profile 의 gps.rate_hz 두 줄 (두 `real:` 블록) 만 5.0 으로 바꾼다. tests/test_u_flight.py 가 줄 단위로 비교한다.
+# Sensor-noise profile. 이름 하나로 두 시뮬레이터를 함께 바꾼다. 모든 수치는 {value, unit, src}.
+#
+#   numpy : 제어기가 읽는 상태에 잡음을 넣는다. numpy 에는 EKF2 가 없으므로 PX4 EKF2 출력 수준의 잡음이다.
+#           main.py --sensor-noise <profile> [--sensor-noise-scale k]  (또는 sim.sensor_noise / sim.sensor_noise_scale).
+#           sim/runner.py 가 plant_vehicle.sensor.* 에 써 넣는다 (plant/quad.py: white + 1차 Gauss-Markov).
+#           옵션이 없으면 vehicle yaml 자신의 sensor 블록을 쓴다 (gyro 0.0054 rad/s 만 = profile pegasus).
+#   sitl  : PX4 EKF2 가 융합하는 Pegasus 원시 센서에 실기처럼 잡음을 넣는다. Isaac launcher 에서:
+#               from ros2_pegasus_isaac.pegasus_sensors import make_sensors
+#               config.sensors = make_sensors("real")            # Multirotor(...) 전에; off | pegasus | real
+#           ROS node 는 그대로 /fmu/out (EKF2) 을 읽는다. sitl/field 모드에서는 --sensor-noise 를 거부한다.
+#
+#   scale : 이름이 _sigma, _density, _random_walk 로 끝나는 키와 noise_pa 에 곱한다 (시정수, 주기, 지연에는 곱하지 않는다).
+#           0 = 깨끗함, 1 = 실기, 2-3 = 스트레스.
+#
+# 측정: 실기 Q250 의 깨끗한 hover 구간 10 개 (EKF2 출력, 원시 IMU 와 GNSS).
+# Pegasus 수치는 Pegasus v4.5.1 소스에서 읽었다 (Isaac 5.1 용 Pegasus 는 확인하지 않았다).
+
+profiles:
+  "off":                                 # 따옴표 필수: 그냥 off 는 YAML 1.1 boolean. 깨끗함: numpy 는 GT 상태, SITL 은 잡음 없는 원시 센서
+    numpy:
+      gyro_sigma:     {value: [0.0, 0.0, 0.0], unit: rad/s, src: "clean"}
+      euler_sigma:    {value: [0.0, 0.0, 0.0], unit: rad, src: "clean"}
+      pos_sigma:      {value: [0.0, 0.0, 0.0], unit: m, src: "clean"}
+      vel_sigma:      {value: [0.0, 0.0, 0.0], unit: m/s, src: "clean"}
+      pos_gm_sigma:   {value: [0.0, 0.0, 0.0], unit: m, src: "clean"}
+      pos_gm_tau:     {value: [1.0, 1.0, 1.0], unit: s, src: "unused while sigma is 0"}
+      vel_gm_sigma:   {value: [0.0, 0.0, 0.0], unit: m/s, src: "clean"}
+      vel_gm_tau:     {value: [1.0, 1.0, 1.0], unit: s, src: "unused while sigma is 0"}
+      euler_gm_sigma: {value: [0.0, 0.0, 0.0], unit: rad, src: "clean"}
+      euler_gm_tau:   {value: [1.0, 1.0, 1.0], unit: s, src: "unused while sigma is 0"}
+      delay_s:        {value: 0.0, unit: s, src: "clean"}
+    sitl:
+      imu:
+        rate_hz:                  {value: 250.0, unit: Hz, src: "Pegasus imu.py default update_rate (physics 250 Hz)"}
+        gyro_density:             {value: [0.0, 0.0, 0.0], unit: rad/s/sqrt(Hz), src: "clean"}
+        accel_density:            {value: [0.0, 0.0, 0.0], unit: m/s^2/sqrt(Hz), src: "clean"}
+        gyro_random_walk:         {value: 0.0, unit: rad/s^2/sqrt(Hz), src: "clean"}
+        accel_random_walk:        {value: 0.0, unit: m/s^3/sqrt(Hz), src: "clean"}
+        gyro_turn_on_bias_sigma:  {value: 0.0, unit: rad/s, src: "clean"}
+        accel_turn_on_bias_sigma: {value: 0.0, unit: m/s^2, src: "clean"}
+      gps:
+        rate_hz:         {value: 250.0, unit: Hz, src: "Pegasus gps.py default update_rate (kept: only the noise is off)"}
+        pos_white_sigma: {value: [0.0, 0.0, 0.0], unit: m, src: "clean (NED)"}
+        pos_gm_sigma:    {value: [0.0, 0.0, 0.0], unit: m, src: "clean"}
+        pos_gm_tau:      {value: [2.5, 2.5, 2.0], unit: s, src: "unused while sigma is 0"}
+        drift_sigma:     {value: [0.0, 0.0, 0.0], unit: m, src: "clean"}
+        drift_tau:       {value: [60.0, 60.0, 60.0], unit: s, src: "unused while sigma is 0"}
+        vel_white_sigma: {value: [0.0, 0.0, 0.0], unit: m/s, src: "clean"}
+        vel_gm_sigma:    {value: [0.0, 0.0, 0.0], unit: m/s, src: "clean"}
+        vel_gm_tau:      {value: [1.0, 1.0, 1.0], unit: s, src: "unused while sigma is 0"}
+        delay_s:         {value: 0.0, unit: s, src: "none (PX4 SITL sets EKF2_GPS_DELAY 10 ms, px4-rc.mavlinksim)"}
+        eph:             {value: 1.0, unit: m, src: "Pegasus gps.py default"}
+        epv:             {value: 1.0, unit: m, src: "Pegasus gps.py default"}
+      baro:
+        noise_pa: {value: 0.0, unit: Pa, src: "clean"}
+      mag:
+        noise_density:         {value: 0.0, unit: gauss/sqrt(Hz), src: "clean"}
+        random_walk:           {value: 0.0, unit: gauss*sqrt(Hz), src: "clean"}
+        bias_correlation_time: {value: 600.0, unit: s, src: "Pegasus magnetometer.py default (unused while 0)"}
+
+  pegasus:                               # Pegasus 기본 센서 그대로, 비교용
+    numpy:
+      gyro_sigma:     {value: [0.0054, 0.0054, 0.0054], unit: rad/s, src: "= vehicle_isaac5_q250.yaml sensor.gyro_sigma (Pegasus imu.py density 3.39e-4 x sqrt(250 Hz))"}
+      euler_sigma:    {value: [0.0, 0.0, 0.0], unit: rad, src: "= vehicle yaml (EKF2 output treated as clean)"}
+      pos_sigma:      {value: [0.0, 0.0, 0.0], unit: m, src: "= vehicle yaml"}
+      vel_sigma:      {value: [0.0, 0.0, 0.0], unit: m/s, src: "= vehicle yaml"}
+      pos_gm_sigma:   {value: [0.0, 0.0, 0.0], unit: m, src: "none"}
+      pos_gm_tau:     {value: [1.0, 1.0, 1.0], unit: s, src: "unused"}
+      vel_gm_sigma:   {value: [0.0, 0.0, 0.0], unit: m/s, src: "none"}
+      vel_gm_tau:     {value: [1.0, 1.0, 1.0], unit: s, src: "unused"}
+      euler_gm_sigma: {value: [0.0, 0.0, 0.0], unit: rad, src: "none"}
+      euler_gm_tau:   {value: [1.0, 1.0, 1.0], unit: s, src: "unused"}
+      delay_s:        {value: 0.0, unit: s, src: "= vehicle yaml"}
+    sitl:
+      # make_sensors("pegasus") 는 stock [Barometer(), IMU(), Magnetometer(), GPS()] = MultirotorConfig 기본값을 돌려준다.
+      # Pegasus v4.5.1 class 로 잰 값: GPS 위치 오차 약 3 mm (sd), GPS 속도 오차는 정확히 0 (gps.py 에서
+      # '# + self._noise_gps_vel' 이 주석 처리됨), baro 고도 sd 0.09 m, gyro sd 0.0054 rad/s.
+      stock: {value: true, unit: "-", src: "Pegasus v4.5.1 default sensors, unchanged"}
+
+  real:                                  # 실기 Q250 (깨끗한 hover 구간 10 개)
+    default_scale: {value: 0.5, unit: "-", src: "'real' means half the measured noise unless --sensor-noise-scale / make_sensors(scale=) says otherwise. Isaac has no range / flow sensor, so SITL EKF2 fuses fewer aids than the real vehicle; numpy uses the same scale (its values are EKF2-output level, so x0.5 is cleaner than the real vehicle)"}
+    numpy:                               # PX4 EKF2 출력 수준 (HF white + LF set A)
+      gyro_sigma:     {value: [0.035, 0.035, 0.017], unit: rad/s, src: "vehicle_angular_velocity HF minus the rotation share, 10 segments"}
+      euler_sigma:    {value: [0.0, 0.0, 0.0], unit: rad, src: "attitude HF 0.1 deg is real rotation"}
+      pos_sigma:      {value: [0.0, 0.0, 0.0], unit: m, src: "position HF 1-2 mm, left out"}
+      vel_sigma:      {value: [0.02, 0.02, 0.007], unit: m/s, src: "EKF2 velocity HF median 0.016/0.016/0.0067 rounded up"}
+      pos_gm_sigma:   {value: [0.10, 0.10, 0.05], unit: m, src: "set A: EKF-GNSS 0.077/0.069 m is a lower bound, epv 0.053 m"}
+      pos_gm_tau:     {value: [3.0, 3.0, 2.0], unit: s, src: "EKF-GNSS tau_e 2.6/3.0 s; z 1-3 s assumed"}
+      vel_gm_sigma:   {value: [0.05, 0.05, 0.04], unit: m/s, src: "EKF-GNSS velocity 0.062/0.053/0.051 m/s"}
+      vel_gm_tau:     {value: [1.5, 1.5, 0.3], unit: s, src: "EKF-GNSS velocity tau_e 1.6/1.4/0.32 s"}
+      euler_gm_sigma: {value: [0.0052, 0.0052, 0.052], unit: rad, src: "EKF self-report tilt 0.34 deg, heading 3.1 deg (covariance)"}
+      euler_gm_tau:   {value: [10.0, 10.0, 10.0], unit: s, src: "assumed >= 10 s"}
+      delay_s:        {value: 0.0, unit: s, src: "EKF2 output delay not measured; sweep 0.01-0.025 with --set"}
+    sitl:                                # 원시 센서 -> PX4 EKF2 (실기와 같은 경로)
+      imu:
+        rate_hz:                  {value: 250.0, unit: Hz, src: "Pegasus physics/IMU rate (real IMU_GYRO_RATEMAX 800, logged 164 Hz)"}
+        gyro_density:             {value: [0.0048, 0.0046, 0.0018], unit: rad/s/sqrt(Hz), src: "raw gyro HF sd 0.062/0.062/0.024 rad/s / sqrt(164 Hz), median of 10 segments; = sd 0.076/0.073/0.028 at 250 Hz"}
+        accel_density:            {value: [0.114, 0.114, 0.034], unit: m/s^2/sqrt(Hz), src: "raw accel PSD in 1-20 Hz (what PX4's IMU filters pass), median of 10 segments; full band incl. prop vibration 0.24/0.13/0.057 -> use scale 2 for stress"}
+        gyro_random_walk:         {value: 3.8785e-05, unit: rad/s^2/sqrt(Hz), src: "Pegasus default (no real measurement)"}
+        accel_random_walk:        {value: 0.006, unit: m/s^3/sqrt(Hz), src: "Pegasus default (Pegasus does not add the accel bias, imu.py)"}
+        gyro_turn_on_bias_sigma:  {value: 0.0087266, unit: rad/s, src: "Pegasus default 0.5 deg/s (EKF2 estimates it)"}
+        accel_turn_on_bias_sigma: {value: 0.196, unit: m/s^2, src: "Pegasus default (not applied by Pegasus)"}
+      gps:
+        rate_hz:         {value: 5.0, unit: Hz, src: "experiment: the field FC publishes vehicle_gps_position every 200 ms; config/sensor_noise.yaml keeps 8.0"}
+        pos_white_sigma: {value: [0.007, 0.006, 0.010], unit: m, src: "GNSS position HF (1 s window) median N/E/D, real UAV hover log"}
+        pos_gm_sigma:    {value: [0.02, 0.02, 0.02], unit: m, src: "a real receiver's position agrees with its own velocity on 1-10 s scales: zeta = d/dt(GNSS pos) - GNSS vel in 0.1-0.5 Hz is 0.017 m/s on the real Q250 vs 0.051 m/s with a 0.10 m wander at x0.5. The detrended sd 0.12/0.135 includes hover motion"}
+        pos_gm_tau:      {value: [2.5, 2.5, 2.0], unit: s, src: "tau_e of detrended GNSS 2.1/2.7/2.1 s, real UAV hover log"}
+        drift_sigma:     {value: [0.3, 0.3, 0.05], unit: m, src: "assumption: receiver eph 0.33 m; 16-100 s segments cannot resolve it. D 0.05: range-height stand-in"}
+        drift_tau:       {value: [60.0, 60.0, 60.0], unit: s, src: "assumption (not measured)"}
+        vel_white_sigma: {value: [0.024, 0.027, 0.035], unit: m/s, src: "GNSS velocity HF (1 s window) median N/E/D, real UAV hover log"}
+        vel_gm_sigma:    {value: [0.02, 0.02, 0.02], unit: m/s, src: "kept small so GNSS velocity and position stay consistent as on the real receiver (GPS - EKF2 velocity gives 0.08/0.08/0.05 but also holds the EKF's own error)"}
+        vel_gm_tau:      {value: [1.0, 1.0, 1.0], unit: s, src: "same comparison: the error lasts 0.3-1.5 s (middle value)"}
+        delay_s:         {value: 0.0, unit: s, src: "real latency not measured; if set, also set PX4 EKF2_GPS_DELAY (SITL default 10 ms)"}
+        eph:             {value: 0.33, unit: m, src: "receiver eph median 0.33 m, real UAV hover log"}
+        epv:             {value: 0.49, unit: m, src: "receiver epv median 0.49 m, real UAV hover log"}
+      baro:
+        noise_pa: {value: 0.0, unit: Pa, src: "clean"}
+      mag:
+        noise_density:         {value: 0.0, unit: gauss/sqrt(Hz), src: "clean"}
+        random_walk:           {value: 0.0, unit: gauss*sqrt(Hz), src: "clean"}
+        bias_correlation_time: {value: 600.0, unit: s, src: "Pegasus magnetometer.py default (unused while 0)"}
+
+  # 아래 pegasus / real 블록은 위와 같은 키로 한 번 더 나온다. YAML 은 나중 블록을 쓰므로 아래가 실제 값이다
+  # (real 에는 flow 가 더 있다). 두 블록을 고칠 때는 함께 고친다.
+  pegasus:                               # Pegasus 기본 센서 그대로, 비교용
+    numpy:
+      gyro_sigma:     {value: [0.0054, 0.0054, 0.0054], unit: rad/s, src: "= vehicle_isaac5_q250.yaml sensor.gyro_sigma (Pegasus imu.py density 3.39e-4 x sqrt(250 Hz))"}
+      euler_sigma:    {value: [0.0, 0.0, 0.0], unit: rad, src: "= vehicle yaml (EKF2 output treated as clean)"}
+      pos_sigma:      {value: [0.0, 0.0, 0.0], unit: m, src: "= vehicle yaml"}
+      vel_sigma:      {value: [0.0, 0.0, 0.0], unit: m/s, src: "= vehicle yaml"}
+      pos_gm_sigma:   {value: [0.0, 0.0, 0.0], unit: m, src: "none"}
+      pos_gm_tau:     {value: [1.0, 1.0, 1.0], unit: s, src: "unused"}
+      vel_gm_sigma:   {value: [0.0, 0.0, 0.0], unit: m/s, src: "none"}
+      vel_gm_tau:     {value: [1.0, 1.0, 1.0], unit: s, src: "unused"}
+      euler_gm_sigma: {value: [0.0, 0.0, 0.0], unit: rad, src: "none"}
+      euler_gm_tau:   {value: [1.0, 1.0, 1.0], unit: s, src: "unused"}
+      delay_s:        {value: 0.0, unit: s, src: "= vehicle yaml"}
+    sitl:
+      # make_sensors("pegasus") 는 stock [Barometer(), IMU(), Magnetometer(), GPS()] = MultirotorConfig 기본값을 돌려준다.
+      # Pegasus v4.5.1 class 로 잰 값: GPS 위치 오차 약 3 mm (sd), GPS 속도 오차는 정확히 0 (gps.py 에서
+      # '# + self._noise_gps_vel' 이 주석 처리됨), baro 고도 sd 0.09 m, gyro sd 0.0054 rad/s.
+      stock: {value: true, unit: "-", src: "Pegasus v4.5.1 default sensors, unchanged"}
+
+  real:                                  # 실기 Q250 (깨끗한 hover 구간 10 개)
+    default_scale: {value: 0.5, unit: "-", src: "'real' means half the measured noise unless --sensor-noise-scale / make_sensors(scale=) says otherwise. Isaac has no range / flow sensor, so SITL EKF2 fuses fewer aids than the real vehicle; numpy uses the same scale (its values are EKF2-output level, so x0.5 is cleaner than the real vehicle)"}
+    numpy:                               # PX4 EKF2 출력 수준 (HF white + LF set A)
+      gyro_sigma:     {value: [0.035, 0.035, 0.017], unit: rad/s, src: "vehicle_angular_velocity HF minus the rotation share, 10 segments"}
+      euler_sigma:    {value: [0.0, 0.0, 0.0], unit: rad, src: "attitude HF 0.1 deg is real rotation"}
+      pos_sigma:      {value: [0.0, 0.0, 0.0], unit: m, src: "position HF 1-2 mm, left out"}
+      vel_sigma:      {value: [0.02, 0.02, 0.007], unit: m/s, src: "EKF2 velocity HF median 0.016/0.016/0.0067 rounded up"}
+      pos_gm_sigma:   {value: [0.10, 0.10, 0.05], unit: m, src: "set A: EKF-GNSS 0.077/0.069 m is a lower bound, epv 0.053 m"}
+      pos_gm_tau:     {value: [3.0, 3.0, 2.0], unit: s, src: "EKF-GNSS tau_e 2.6/3.0 s; z 1-3 s assumed"}
+      vel_gm_sigma:   {value: [0.05, 0.05, 0.04], unit: m/s, src: "EKF-GNSS velocity 0.062/0.053/0.051 m/s"}
+      vel_gm_tau:     {value: [1.5, 1.5, 0.3], unit: s, src: "EKF-GNSS velocity tau_e 1.6/1.4/0.32 s"}
+      euler_gm_sigma: {value: [0.0052, 0.0052, 0.052], unit: rad, src: "EKF self-report tilt 0.34 deg, heading 3.1 deg (covariance)"}
+      euler_gm_tau:   {value: [10.0, 10.0, 10.0], unit: s, src: "assumed >= 10 s"}
+      delay_s:        {value: 0.0, unit: s, src: "EKF2 output delay not measured; sweep 0.01-0.025 with --set"}
+    sitl:                                # 원시 센서 -> PX4 EKF2 (실기와 같은 경로)
+      imu:
+        rate_hz:                  {value: 250.0, unit: Hz, src: "Pegasus physics/IMU rate (real IMU_GYRO_RATEMAX 800, logged 164 Hz)"}
+        gyro_density:             {value: [0.0048, 0.0046, 0.0018], unit: rad/s/sqrt(Hz), src: "raw gyro HF sd 0.062/0.062/0.024 rad/s / sqrt(164 Hz), median of 10 segments; = sd 0.076/0.073/0.028 at 250 Hz"}
+        accel_density:            {value: [0.114, 0.114, 0.034], unit: m/s^2/sqrt(Hz), src: "raw accel PSD in 1-20 Hz (what PX4's IMU filters pass), median of 10 segments; full band incl. prop vibration 0.24/0.13/0.057 -> use scale 2 for stress"}
+        gyro_random_walk:         {value: 3.8785e-05, unit: rad/s^2/sqrt(Hz), src: "Pegasus default (no real measurement)"}
+        accel_random_walk:        {value: 0.006, unit: m/s^3/sqrt(Hz), src: "Pegasus default (Pegasus does not add the accel bias, imu.py)"}
+        gyro_turn_on_bias_sigma:  {value: 0.0087266, unit: rad/s, src: "Pegasus default 0.5 deg/s (EKF2 estimates it)"}
+        accel_turn_on_bias_sigma: {value: 0.196, unit: m/s^2, src: "Pegasus default (not applied by Pegasus)"}
+      gps:
+        rate_hz:         {value: 5.0, unit: Hz, src: "experiment: the field FC publishes vehicle_gps_position every 200 ms; config/sensor_noise.yaml keeps 8.0"}
+        pos_white_sigma: {value: [0.007, 0.006, 0.010], unit: m, src: "GNSS position HF (1 s window) median N/E/D, real UAV hover log"}
+        pos_gm_sigma:    {value: [0.02, 0.02, 0.02], unit: m, src: "a real receiver's position agrees with its own velocity on 1-10 s scales: zeta = d/dt(GNSS pos) - GNSS vel in 0.1-0.5 Hz is 0.017 m/s on the real Q250 vs 0.051 m/s with a 0.10 m wander at x0.5. The detrended sd 0.12/0.135 includes hover motion"}
+        pos_gm_tau:      {value: [2.5, 2.5, 2.0], unit: s, src: "tau_e of detrended GNSS 2.1/2.7/2.1 s, real UAV hover log"}
+        drift_sigma:     {value: [0.3, 0.3, 0.05], unit: m, src: "assumption: receiver eph 0.33 m; 16-100 s segments cannot resolve it. D 0.05: range-height stand-in"}
+        drift_tau:       {value: [60.0, 60.0, 60.0], unit: s, src: "assumption (not measured)"}
+        vel_white_sigma: {value: [0.024, 0.027, 0.035], unit: m/s, src: "GNSS velocity HF (1 s window) median N/E/D, real UAV hover log"}
+        vel_gm_sigma:    {value: [0.02, 0.02, 0.02], unit: m/s, src: "kept small so GNSS velocity and position stay consistent as on the real receiver (GPS - EKF2 velocity gives 0.08/0.08/0.05 but also holds the EKF's own error)"}
+        vel_gm_tau:      {value: [1.0, 1.0, 1.0], unit: s, src: "same comparison: the error lasts 0.3-1.5 s (middle value)"}
+        delay_s:         {value: 0.0, unit: s, src: "real latency not measured; if set, also set PX4 EKF2_GPS_DELAY (SITL default 10 ms)"}
+        eph:             {value: 0.33, unit: m, src: "receiver eph median 0.33 m, real UAV hover log"}
+        epv:             {value: 0.49, unit: m, src: "receiver epv median 0.49 m, real UAV hover log"}
+      flow:                              # optical flow + range finder (실기 FC 는 융합한다: EKF2_OF_CTRL 1, EKF2_RNG_CTRL 1, EKF2_HGT_REF 2)
+        rate_hz:     {value: 70.0, unit: Hz, src: "real FC SENS_FLOW_RATE 70 (FC parameter dump)"}
+        los_sigma:   {value: 0.05, unit: rad/s, src: "assumption (flow noise not measured); EKF2_OF_N_MIN 0.15 rad/s is what EKF2 assumes"}
+        range_sigma: {value: 0.02, unit: m, src: "assumption (range noise not measured); EKF2_RNG_NOISE 0.1 m, EKF2_RNG_SFE 0.05 assumed by EKF2"}
+        range_min_m: {value: 0.1, unit: m, src: "real FC EKF2_MIN_RNG 0.1"}
+        range_max_m: {value: 12.0, unit: m, src: "assumption (ToF range finder class, e.g. 8-12 m); EKF2_RNG_A_HMAX 5 m limits range aiding"}
+      baro:
+        noise_pa: {value: 1.0, unit: Pa, src: "Pegasus default 1 Pa (real baro not measured; the real vehicle used GPS / range height, EKF2_HGT_REF 1/2)"}
+      mag:
+        noise_density:         {value: 0.0004, unit: gauss/sqrt(Hz), src: "Pegasus default (not measured)"}
+        random_walk:           {value: 6.4e-06, unit: gauss*sqrt(Hz), src: "Pegasus default (not measured)"}
+        bias_correlation_time: {value: 600.0, unit: s, src: "Pegasus default"}

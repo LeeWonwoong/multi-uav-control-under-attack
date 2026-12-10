@@ -1,0 +1,25 @@
+# isaac5_q250 플랜트의 numpy closed-loop sim, wiring C, harness 제어기.
+name: numpy_default
+target: isaac5_q250
+wiring: C
+controller: baseline_pd
+include:
+  vehicle: ../vehicle_isaac5_q250.yaml
+  position: ../position.yaml
+  attitude: ../attitude.yaml
+  cmd_filter: ../cmd_filter.yaml
+  attack: ../attack.yaml
+  trajectory: ../trajectory.yaml
+  node: ../node.yaml
+sim:
+  plant_vehicle: ../vehicle_isaac5_q250.yaml
+  plant_hz: 1000
+  duration: 60.0
+  seed: 0
+  ladder: false              # true: node.procedure.tq_start_time 동안 'att' (PX4 자세 루프 모사), 그다음 wiring
+  start_p: [0.0, 0.0, -5.0]  # NED 시작점 (대리 조종사 이륙 5 m, 참고 노드 SIM_TAKEOFF_ALT)
+  start_yaw: 0.0
+  settle_s: 3.0              # 지표는 처음 settle_s 초를 뺀다
+  wind: {enable: false, mean_ned: [0.0, 0.0, 0.0], sigma: [0.0, 0.0, 0.0], tau: 2.0, c_drag: 0.0314}
+  diverge_m: 50.0            # |p - p_ref| 가 이보다 크면 실행을 멈춘다
+overrides: {}

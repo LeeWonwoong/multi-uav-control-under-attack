@@ -1,0 +1,51 @@
+# 실제 RC 조종기를 USB 로 Isaac SITL 에 잇는다 (ros2_pegasus_isaac/rc_bridge.py). 채널 배치는 실기 FC 의 RC_MAP_* 와 같다:
+# CH1 roll, CH2 pitch, CH3 throttle, CH4 yaw, CH5 SWA arm, CH6 SWB offboard, CH7 SWC mode (3단), CH8 SWD kill,
+# CH9 VRA aux1 (attack.rc.source rc 일 때 공격 스위치), CH10 VRB.
+# MEASURED: 연구실 FlySky FS-i6X 3 대 (USB HID "FS-i6XCN": 축 6 개, 버튼 16 개, 0.1 s 마다 report) 의 조작부를
+# 하나씩 움직여 잰 배치다:
+#   sticks  a0 roll (오른쪽 +), a1 pitch (앞 +: PX4 1.16.2 pitch = +앞, 실기 FC 는 RC2_REV 1), a2 throttle
+#           (위 +), a3 yaw (오른쪽 +). 끝값 -25337 .. +25336 (= +-0.77, config/rc_bridge_cal.json)
+#   SWA b0 위 / b1 아래 = ARM;  SWB b2 위 / b3 아래 = OFFBOARD;  SWC b4 위 / (없음) 가운데 / b5 아래;  SWD b6 위 / b7 아래 = kill
+#   (a4 / a5 도 조종기의 CH5 / CH6 mix 로 SWA / SWB 를 따르지만, 스위치 자체인 버튼을 쓴다)
+#   VRA / VRB (CH9 aux1 = 실기 공격 다이얼, CH10): FS-i6X 가 USB 로 보내지 않는다. 그래서 리허설의 공격은
+#   지상 도구의 키 'a' 다 (attack.rc.source ground, sitl_swarm1/3 의 기본값).
+# 다른 조종기: python3 -m ros2_pegasus_isaac.rc_bridge --setup  (안내를 따라 'joystick' 과 'channels' 를 다시 쓴다).
+# '-a1' = 반전 축, 'b3' = 버튼, 'b4:b5' = 버튼 두 개로 만든 3단 스위치 (-1 / 0 / +1).
+joystick: /dev/input/by-id/usb-Flysky_Flysky_FS-i6XCN_4F6B515D3530-joystick
+# 기체마다 조종기 하나 (rc_bridge --js auto): USB 일련번호로 찾으므로 포트는 상관없다. label 은 조종기 본체의 표시.
+vehicles:
+  - {dev: /dev/input/by-id/usb-Flysky_Flysky_FS-i6XCN_4F6B515D3530-joystick, label: 2호기}   # UAV 1
+  - {dev: /dev/input/by-id/usb-Flysky_Flysky_FS-i6XCN_4F7234764E30-joystick, label: 6호기}   # UAV 2
+  - {dev: /dev/input/by-id/usb-Flysky_Flysky_FS-i6XCN_4E7748993500-joystick, label: 7호기}   # UAV 3
+calibration: config/rc_bridge_cal.json
+channels:
+  1: a0
+  2: a1
+  3: a2
+  4: a3
+  5: b1
+  6: b3
+  7: b4:b5
+  8: b7
+# 이 경로의 PX4 SITL 파라미터 (scripts/run_isaac_swarm.py --pilot human 이 모든 instance 에 PX4_PARAM_* 로 넣는다).
+# COM_RC_IN_MODE 는 0 (RC 만) 또는 2 여야 한다: 3 은 SITL rcS 가 말없이 1 로 바꾸고, 1 은 RC_CHANNELS_OVERRIDE 를
+# 무시한다. RC_CHAN_CNT 가 0 이면 rc_update 가 입력을 무효로 본다.
+px4_params:
+  COM_RC_IN_MODE: 0
+  RC_CHAN_CNT: 10
+  RC_MAP_ROLL: 1
+  RC_MAP_PITCH: 2
+  RC_MAP_THROTTLE: 3
+  RC_MAP_YAW: 4
+  RC_MAP_ARM_SW: 5
+  RC_MAP_OFFB_SW: 6
+  RC_MAP_FLTMODE: 7
+  RC_MAP_KILL_SW: 8
+  RC_MAP_AUX1: 9
+  RC_MAP_AUX2: 10
+  MAN_ARM_GESTURE: 0
+  COM_FLTMODE1: 1          # SWC 위: Altitude
+  COM_FLTMODE4: 2          # SWC 가운데: Position
+  COM_FLTMODE6: 9          # SWC 아래: Position Slow
+  NAV_RCL_ACT: 1           # RC 끊김 -> Hold (실기 FC 와 같다)
+  COM_RC_OVERRIDE: 1       # 3 = stick 이 OFFBOARD 도 넘겨받는다 (bit 1). 1 = 실기 FC 값 (auto 모드만)

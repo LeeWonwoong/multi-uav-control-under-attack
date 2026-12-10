@@ -1,0 +1,55 @@
+# 4 대 containment, Isaac Sim 4.5 + Pegasus + PX4 SITL, 자체 자세 제어기가 루프 안에 있다
+# (wiring C: thrust + torque setpoint, PX4 는 mixing 만). 조합: LQR / H-inf / game MPC + SDRE 자세 제어기,
+# ADP + 자기 자세 critic, 두 루프 모두 SMC + DOB.
+# 기체 = RHUKF 시뮬레이터의 sim-to-real 정합 twin (config/vehicle_isaac45_local.yaml: 1.34 kg, calibration 의 관성과
+# 무게중심 coupling, THR_MDL_FAC 0.78, 모터 지연 14 ms). scripts/run_isaac_containment.py --vehicle twin 이면
+# ros2_pegasus_isaac/isaac_multi.py 가 모든 기체를 그 플랜트로 만들고 PX4 파라미터를 넣는다. 없으면 stock Pegasus Iris
+# (1.62 kg, config/vehicle_pegasus_iris.yaml) 가 떠서 이 파일과 맞지 않는다.
+name: sitl_multi_C_local45
+target: isaac45_local
+wiring: C
+controller: hinf
+att_controller: sdre
+include:
+  vehicle: ../vehicle_isaac45_local.yaml
+  position: ../position.yaml
+  attitude: ../attitude.yaml
+  cmd_filter: ../cmd_filter.yaml
+  attack: ../attack.yaml
+  trajectory: ../trajectory.yaml
+  node: ../node.yaml
+  multi: ../multi.yaml
+  sitl_env: ../sitl_env.yaml
+sim:
+  plant_vehicle: ../vehicle_isaac45_local.yaml
+  plant_hz: 1000
+  duration: 45.0
+  seed: 0
+  ladder: false
+  start_p: [0.0, 0.0, -5.0]
+  start_yaw: 0.0
+  settle_s: 12.0
+  wind: {enable: false, mean_ned: [0.0, 0.0, 0.0], sigma: [0.0, 0.0, 0.0], tau: 2.0, c_drag: 0.0314}
+  diverge_m: 50.0
+  multi_start_timeout_s: 240.0   # 모든 기체가 TRACK 에 들어오기를 기다리는 wall 초. 넘으면 모두 착륙시킨다
+ros:
+  domain_id: 37
+  localhost_only: false         # XRCE agent 의 DDS participant 가 localhost 전용이 아니라 ROS_LOCALHOST_ONLY=1 인
+                                # node 는 PX4 토픽을 하나도 못 본다. 격리는 domain 37 로 한다
+overrides:
+  node.pilot_surrogate.enable: true
+  node.safety.rate_check.enable: false     # 잰 주기는 기록만 하고 시작은 막지 않는다
+  node.safety.stale_pos_s: 2.0             # wall clock: 시뮬레이터가 실시간보다 느릴 수 있다 (4 대, 화면 렌더링)
+  trajectory.pattern: helix
+  trajectory.circle.radius: 4.0
+  trajectory.circle.period: 25.0
+  trajectory.circle.turns: 2.0
+  trajectory.circle.ramp: 3.0
+  trajectory.circle.helix_rate: 0.2
+  node.safety.stale_att_s: 1.0             # wiring C 의 wall-clock 나이와 stamp 차 검사: 시뮬레이터가 실시간보다 몇 % 느리고,
+                                           # PX4 time synchroniser 가 리셋되면 stamp 가 최대 0.7 s 뛴다
+  attitude.lqr.gains_file: config/gains/attitude_lqr_{hz}hz_local45.npz    # 이 기체의 관성으로 설계한 이득
+  attitude.lqi.gains_file: config/gains/attitude_lqi_{hz}hz_local45.npz    # (기본 파일은 isaac5_q250 설계)
+  node.handover.trim_bias: auto            # lqr / sdre / adp 자세: PX4 가 잰 hover trim 토크를 bias 로 유지한다
+  node.handover.drag_moment_ff: true       # 항력 모멘트의 모델 기반 feed-forward (plant.drag_arm_z). 없으면 sdre / adp
+                                           # 자세 루프가 m/s 당 1.3-1.6 deg 기운다 (helix 에서 25 cm)

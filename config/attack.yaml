@@ -1,0 +1,49 @@
+# Attack w [m/s^2, NED]: position controller 출력에 더한다, ā = a_cmd + w (site accel_cmd). 제어기는 w 를 모른다.
+# ext_force (numpy 전용) 는 같은 w 를 플랜트에 힘 m w 로 더한다.
+# SWORL 시뮬레이터의 allocator attack (/fmu/in/actuator_attack, ATK_*) 은 이 프로젝트에서 쓰지 않는다.
+# "참고 노드" = docs/reference/singleUAV_offboard_adp.py.
+enabled: false
+site: accel_cmd               # accel_cmd | ext_force (numpy 전용)
+profile: sine                 # sine | opt | step | pulse (별칭 burst) | ramp | ou
+gain: 1.5                     # 참고 노드 ATK_GAIN
+window: {t0: 20.0, t1: 50.0, ramp: 0.5}   # s, 궤적 시작 기준 (참고 노드 ATK_T0, ATK_T1, ATK_RAMP)
+trigger: window               # window: 위 [t0, t1] 구간에서 켠다 | rc: 조종기 스위치 (sitl/field node 전용, attack/rc_gate.py).
+                              #   추적 중 off -> on 이면 최대 rc.max_s 길이의 공격 한 번, off · RC 끊김 · 추적 아님이면 즉시 0.
+                              #   신호는 main.py --attack gamma2|gamma16|sine 로 고른다
+rc:                           # trigger rc 일 때만 쓴다
+  channel: aux1               # manual_control_setpoint.aux1..aux6. 스위치 매핑은 FC 의 RC_MAP_AUX1..6
+  threshold: 0.9              # channel 값이 threshold 보다 크면 켬
+  timeout_s: 0.5              # 이 시간 동안 메시지가 없으면 RC 끊김으로 보고 끈다
+  max_s: 20.0                 # 스위치 한 번에 켜지는 최대 시간 (Isaac helix 공격 구간 15-35 s 와 같은 길이)
+  source: rc                  # rc: manual_control_setpoint.<channel> | ground: 지상국 키 'a'
+                              # (ros2_pegasus_isaac/swarm_ground.py, 기체별 node 전용. 규칙은 같다)
+w_max: 3.0                    # m/s^2, |w| 상한
+
+sine:                         # 참고 노드 ATK_AMP, ATK_FREQ. 성분마다 위상을 1.3 rad 씩 민다
+  amp: [0.8, 0.8, 0.0]
+  freq: [[0.2, 0.5], [0.3, 0.7], []]
+  phase_step: 1.3
+opt:                          # w = scale * worst-case attack (참고 노드 ATK_OPT_SCALE)
+  scale: 1.0
+  source: controller          # controller: H-inf 제어기의 worst_case_w() = 자기 게임의 L e (lqr / lqi 는 0)
+                              # own: 제어기마다 자기 최악 공격 w = L_K e, 가격 gamma (attack/worst_case.py).
+                              #      gamma 가 그 제어기의 L2 gain 보다 커야 한다 (LQR 1.53, LQI 1.59, H-inf 1.40)
+                              # game: gamma 에서 게임 saddle point 의 공격자 몫, w = L e, e = [p - p_r; v - v_r]
+                              #       (그 gamma 의 H-inf 설계 L). 선형이든 아니든 모든 제어기에 같은 이득을 쓴다.
+                              #       gain x scale = 1 과 site 규칙은 own 과 같다
+  gamma: 2.0                  # source own / game 의 공격 가격. 비교 그림은 2.0 과 1.6 을 쓴다.
+                              # own 은 gain x scale = 1 (--set attack.gain=1.0, 위 gain 1.5 는 sine 용) 과 site accel_cmd
+                              # 가 필요하고, 아니면 main.py 가 거부한다 (scripts/compare_attack.py 가 둘 다 맞춘다)
+step:
+  w: [1.0, 0.0, 0.0]
+pulse:                        # burst: period 마다 duty*period 동안 켠다
+  w: [1.0, 0.0, 0.0]
+  period: 2.0
+  duty: 0.5
+ramp:
+  slope: [0.2, 0.0, 0.0]      # m/s^3
+  w_max: [1.0, 0.0, 0.0]
+ou:                           # Ornstein-Uhlenbeck, seed 고정
+  sigma: [0.5, 0.5, 0.0]
+  tau: 1.0
+  seed: 0

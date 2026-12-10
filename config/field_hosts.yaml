@@ -1,0 +1,6 @@
+# 각 기체 Jetson 의 ssh 주소 (지상 노트북 기준). scripts/field/fetch.sh · reset.sh · check_setup.py 가 읽는다.
+# 비행 당일 hotspot 주소를 확인해 "<user>@<address>" 를 채운다. 모든 Jetson 에서 저장소 경로는 `repo` 와 같아야 한다.
+repo: "~/projects/uav_lqr_hinf"
+uav1: "<user>@<address>"
+uav2: "<user>@<address>"
+uav3: "<user>@<address>"

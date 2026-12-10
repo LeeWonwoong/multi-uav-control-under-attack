@@ -1,0 +1,33 @@
+# 실기 첫 단계: wiring A (acceleration setpoint). 조종사가 시동, 이륙, OFFBOARD 전환을 한다.
+# --mode field 에서는 대리 조종사와 vehicle_command 를 거부한다.
+name: field_A
+target: real_q250
+wiring: A
+controller: baseline_pd
+include:
+  vehicle: ../vehicle_real_q250.yaml
+  position: ../position.yaml
+  attitude: ../attitude.yaml
+  cmd_filter: ../cmd_filter.yaml
+  attack: ../attack.yaml
+  trajectory: ../trajectory.yaml
+  node: ../node.yaml
+sim:
+  plant_vehicle: ../vehicle_real_q250.yaml
+  plant_hz: 1000
+  duration: 60.0
+  seed: 0
+  ladder: false
+  start_p: [0.0, 0.0, -2.5]
+  start_yaw: 0.0
+  settle_s: 3.0
+  wind: {enable: false, mean_ned: [0.0, 0.0, 0.0], sigma: [0.0, 0.0, 0.0], tau: 2.0, c_drag: 0.0314}
+  diverge_m: 50.0
+overrides:
+  node.pilot_surrogate.enable: false
+  node.safety.max_radius: 9.0        # m, 실기 비행 반경 9 m
+  node.safety.max_alt_dev: 2.5           # m, |z - z_start| (상한 3.0, config/field_caps.yaml)
+  node.safety.max_descent_below_start: 1.5   # m, OFFBOARD 시작점 아래로 이만큼이면 trip (2.5 m 에서 시작하면 지면 위 1.0 m)
+  attack.w_max: 0.5                      # m/s^2, 실기 공격의 |w| clip (<= 0.5, 상한은 field_caps.yaml)
+  trajectory.pattern: hover
+  attack.enabled: false

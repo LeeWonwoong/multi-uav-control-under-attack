@@ -1,0 +1,34 @@
+# isaac5_q250 플랜트 4 대의 containment numpy closed-loop sim (scripts/run_containment.py).
+# 모든 UAV 에 위치 H-inf + 자세 SDRE, wiring C.
+name: numpy_multi
+target: isaac5_q250
+wiring: C
+controller: hinf
+att_controller: sdre
+include:
+  vehicle: ../vehicle_isaac5_q250.yaml
+  position: ../position.yaml
+  attitude: ../attitude.yaml
+  cmd_filter: ../cmd_filter.yaml
+  attack: ../attack.yaml
+  trajectory: ../trajectory.yaml
+  node: ../node.yaml
+  multi: ../multi.yaml
+sim:
+  plant_vehicle: ../vehicle_isaac5_q250.yaml
+  plant_hz: 1000
+  duration: 45.0
+  seed: 0
+  ladder: false
+  start_p: [0.0, 0.0, -5.0]  # multi runner 는 쓰지 않는다 (multi.start_p). 공용 loader 때문에 둔다
+  start_yaw: 0.0
+  settle_s: 12.0             # 지표에서 접근 구간을 뺀다: UAV 들이 leader 사각형 밖에서 출발한다
+  wind: {enable: false, mean_ned: [0.0, 0.0, 0.0], sigma: [0.0, 0.0, 0.0], tau: 2.0, c_drag: 0.0314}
+  diverge_m: 50.0            # UAV 가 자기 기준 r_i 에서 이만큼 멀어지면 멈춘다
+overrides:
+  trajectory.pattern: helix  # leader 들의 공통 궤적: circle 블록 + 상승
+  trajectory.circle.radius: 4.0
+  trajectory.circle.period: 25.0
+  trajectory.circle.turns: 2.0
+  trajectory.circle.ramp: 3.0
+  trajectory.circle.helix_rate: 0.2

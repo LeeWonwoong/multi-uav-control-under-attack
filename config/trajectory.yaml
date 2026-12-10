@@ -1,0 +1,58 @@
+# 기준 궤적 (NED, 시작점 기준. yaw = 시작 heading 유지).
+# "참고 노드" = docs/reference/singleUAV_offboard_adp.py.
+pattern: circle               # hover | step | circle | figure8 | waypoint | lawnmower
+
+hover:
+  duration: 20.0              # 참고 노드 HOVER_TIME
+step:
+  dp: [1.0, 0.0, 0.0]         # m NED
+  t_step: 2.0                 # s
+  t_rise: 2.0                 # s (quintic smootherstep)
+  duration: 15.0
+circle:                       # 참고 노드 CIRCLE_* (helix_rate 0.067 = 참고 노드 HELIX_RATE)
+  radius: 5.0
+  period: 45.0
+  turns: 2.0
+  ramp: 3.0
+  helix_rate: 0.0
+orbit:                        # 시작점 (= hover 점) 을 중심으로 한 원, 나선으로 진입 / 이탈 (reference/orbit.py)
+  radius: 2.0
+  speed: 1.15                  # m/s, 원 위 속력 (연구실 Q250 실기 원 비행 1.29 m/s 보다 10 % 느리게)
+  laps: 3.0
+  ramp: 3.0
+  lead_laps: 0.5               # 반 바퀴에 걸쳐 나선으로 나가고, 반 바퀴에 걸쳐 들어온다
+  climb_per_lap: 0.0           # m, 한 바퀴마다 오르는 높이 (실내 원: 2 바퀴 이상이면 0.4) -> helix
+figure8:                      # Gerono lemniscate. RHUKF 시뮬레이터의 figure8 (R 3.4/sqrt2, omega 0.38) 과 같은 꼴
+  radius: 2.4
+  omega: 0.38
+  turns: 2.0
+  ramp: 3.0
+lawnmower:                    # 참고 노드 BOUS_* (Boustrophedon)
+  leg: 8.0
+  spacing: 3.0
+  legs: 6
+  speed: 0.7
+  ramp: 3.0
+  corner_r: 0.9
+  blend: 0.6
+waypoint:                     # 시작점 기준 (N, E) 꺾은선, 곡률이 연속인 모서리
+  points: [[0.0, 0.0], [3.2, 0.0], [3.2, 3.2], [0.0, 3.2], [0.0, 0.0]]
+  speed: 0.7
+  ramp: 3.0
+  corner_r: 0.9
+  blend: 0.6
+  corner_speed: null           # m/s, 모서리 속력 (null = 일정 속력, 참고 노드 방식). 실내 사각형은 0.5
+  accel: 1.0                    # m/s^2, 모서리 감속에 쓰는 경로 방향 가속
+  climb: 0.0                    # m, 경로를 따라 오르는 높이 (실내 사각형: 2 바퀴 이상이면 한 바퀴에 0.5 m)
+  climb_skip: 0.0               # m, 양 끝에서 오르지 않는 경로 길이 (사각형의 진입 / 이탈 구간)
+sweep:                        # 앞으로 한 번 지나가며 좌우로 흔들고 오른다 (reference/sweep.py, 논문 꼴 그림용)
+  length: 4.0
+  amp: 1.0
+  half_waves: 3
+  climb: 1.5
+  time: 40.0
+  ramp: 3.0
+  heading_deg: 0.0
+  zamp: 0.0                   # m, 오름 위에 얹는 상하 파동 (0 = 없음)
+  zhalf_waves: 1.0
+  back: 0.0                   # m, hover 중심에서 이만큼 뒤에서 출발 (length/2 = 선의 가운데가 중심)

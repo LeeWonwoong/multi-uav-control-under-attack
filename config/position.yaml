@@ -1,0 +1,121 @@
+# Position loop (outer). 출력 a_cmd = a_r + u_fb [m/s^2, NED, 중력 제외].
+# 중력은 guidance/inversion.accel_to_attitude 에서만 더한다. "참고 노드" = docs/reference/singleUAV_offboard_adp.py.
+
+# 루프 주기: 50 또는 100 Hz. attitude.rate_hz 를 나누어떨어뜨려야 한다 (common.params.validate_rates 가 검사).
+# profile 과 main.py --pos-hz 50|100 이 덮어쓴다. 모든 사용처가 이 값 하나를 읽는다:
+#   node/runner scheduler, PositionController(dt), design.py 이득 (dt), attack 샘플링, TD 입력 계단, 로그 머리줄.
+rate_hz: 50
+allowed_rates_hz: [50, 100]
+# position step 은 attitude_rate/rate_hz 자세 틱마다 돈다 (틱 수로 센다, flight/scheduler.py). timestamp 는 재동기에만
+# 쓴다: 지난 step 부터 resync_gap_slots 위치 주기 이상 지나면 (샘플 유실) 그 틱에서 바로 step 을 돈다.
+resync_gap_slots: 1.5
+
+lqr:                       # controllers/position_lqr.py, design.py. 시작값은 참고 노드 Q_POS, Q_VEL, R_COST
+  Q_diag: [1.0, 1.0, 1.0, 1.0, 1.0, 1.0]     # e = [p - p_r; v - v_r]
+  R_diag: [1.0, 1.0, 1.0]
+  integral: false                            # true -> e_aug = [int e_p; e_p; e_v]
+  Qi_diag: [0.0, 0.0, 0.0]
+  integral_max: 2.0                          # m s, int e_p anti-windup clamp
+  discrete: true                             # dt = 1/rate_hz 의 DARE (이득이 주기에 따라 다르다)
+  gains_file: config/gains/position_lqr_{hz}hz.npz   # {hz} = rate_hz -> 50 Hz 와 100 Hz 설계가 다른 파일
+
+lqi:                       # controllers/position_lqi.py: LQR + 적분 상태
+  Q_diag: [1.0, 1.0, 1.0, 1.0, 1.0, 1.0]     # e = [p - p_r; v - v_r], lqr 와 같음
+  R_diag: [1.0, 1.0, 1.0]
+  integral: true                             # e_aug = [int e_p; e_p; e_v] -> K (3, 9) = [K_i | K_p | K_v]
+  Qi_diag: [0.3, 0.3, 0.5]                   # 시작값. 0 보다 커야 한다: Qi = 0 이면 안정화 해가 없다
+  integral_max: 2.0                          # m s, anti-windup clamp: K_i * 2.0 까지의 일정 외란을 상쇄한다
+  discrete: true
+  gains_file: config/gains/position_lqi_{hz}hz.npz
+
+hinf:                      # controllers/position_hinf.py. 시작값은 참고 노드 GAMMA 와 HJI 가중치
+  gamma: 2.0
+  T_diag: [1.0, 1.0, 1.0]
+  Q_diag: [1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+  R_diag: [1.0, 1.0, 1.0]
+  discrete: true
+  gains_file: config/gains/position_hinf_{hz}hz.npz
+
+drag_ff:                   # FF2 = R K_b_hat R^T vel / m 을 a_cmd 에 더한다. 위치 제어기들이 공통으로 읽는다
+  enable: true             # false -> a_r - K e 만 (Q = R = I 에서 원 오차가 약 0.19 m 로 돌아온다: 항력 몫)
+  velocity: measured       # measured:  vel = v (st.v, 추정값). 루프 안에서 항력을 상쇄해 설계 모델 (이중 적분기) 과
+                           #            정확히 같아진다. 기본값 (이론 = 실험). 추정 잡음은 문제가 되지 않는다:
+                           #            v 에 걸리는 순 이득이 k_v 에서 k_v - D 로 줄 뿐이다 (1.71 -> 1.45)
+                           # reference: vel = v_r (ref.v), 순수 feed-forward. 기체의 항력 감쇠가 남는다
+                           #            (공격 / 돌풍 오차 -12 %, 어떤 K_b_hat 에서도 안정) 대신 루프가 설계 모델과 다르다
+  scale: 1.0               # K_b_hat = scale * diag(vehicle plant.drag_body), 즉 veh.plant["drag_body"]
+                           # ([0.35, 0.40, 0.0] N/(m/s), body [앞, 옆, 위], 출처는 vehicle yaml). 실기는 0.7 에서 시작
+
+baseline_pd:              # harness 점검용 (controllers/baseline_pd.py). 비교 대상 제어기가 아니다
+  kp_xy: 1.71              # PX4 등가 xy: omega_n 1.31, zeta 0.69
+  kd_xy: 1.8
+  kp_z: 4.0                # PX4 등가 z: omega_n 2, zeta 1
+  kd_z: 4.0
+
+limits:
+  acc_max: 5.0             # |a_bar| clip [m/s^2] (참고 노드 ACC_LIMIT)
+  tilt_max_deg: 35.0       # roll/pitch 각각 (참고 노드 TILT_MAX_DEG)
+
+mpc:                       # game MPC (controllers/position_mpc.py): 위 'hinf' 블록의 게임
+                           # (같은 Q, R, T, gamma, K, L, terminal cost = 그 P, gains file = hinf 의 것) + 제약
+  horizon: 25              # N 스텝 (50 Hz 에서 0.5 s). gamma 2, 50 Hz 에서 gamma^2 T - M > 0 이려면 N <= 48
+  acc_max: [2.5, 2.5, 2.5] # m/s^2, NED 축별: 명령 전체 a_ff + u 의 상자 제약 (limits.acc_max 는 크기 제약이고 이보다 크다)
+  vel_max: [2.0, 2.0, 1.0] # m/s, NED 축별: 공격 없는 예측 v = v_r + e_v 에 건다
+                           # (xy 2.0 = 실기 속도 한계, 실기 비행 로그의 MPC_XY_VEL_MAX)
+  vel_margin: 0.25         # m/s: 계획은 vel_max - margin 을 지킨다. 실제 가속이 명령보다 늦어 (자세 루프) 제동이
+                           # 늦게 시작한다: margin 0.05 에서 접근 최대 속도 2.15 m/s, 0.2 에서 2.02
+  qp: {eps: 1.0e-6, max_iter: 4000, time_limit_s: 0.002}   # 매 틱 OSQP (pip install osqp, Jetson 에도 같다).
+                           # 축당 2 ms: 3 축 <= 6 ms 로 10 ms 자세 틱 안에 든다 (개발 PC 에서 축당 최대 0.4 ms)
+  max_fail_ticks: 5        # QP 를 못 풀면 직전 계획의 지금 몫을 쓴다 (명령 점프 없음). 연속 5 틱 (50 Hz 에서 0.1 s) 을
+                           # 넘으면 예외 -> node 가 PX4 hold 로 trip (상자 제약을 건 H-inf 로 대신하면 속도 한계가
+                           # 걸린 상태에서 한 틱 만에 명령이 5 m/s^2 뒤집혔다)
+  dob:                     # 선택, 기본 꺼짐: offset-free MPC. SMC 의 observer 가 d 를 추정하고
+    enable: false          # a_ff -= d_hat. 없으면 game MPC (적분 없음) 는 실기 수준 잡음의 Isaac 에서 기체마다
+    l: 4.0                 # 수 cm 의 정상 편차가 남는다 (항력 / 추력 불일치)
+    tau_in: 0.05
+    d_max: 3.0
+    inner_model: {r: [37.0, 37.0, 400.0], h0: 0.05}
+
+smc:                       # SMC + DOB (controllers/position_smc.py, controllers/dob.py). NED 축별
+  lambda: [1.0, 1.0, 1.0]  # 1/s, sliding surface s = e_v + lambda e_p (그 위에서 e_p 는 exp(-lambda t) 로 준다)
+  k: [1.1, 1.1, 1.1]       # 1/s, reaching gain. 선형 몫 = -(lambda + k) e_v - k lambda e_p: k_p 1.1, k_v 2.1,
+                           # H-inf 이득 (1.14, 2.08) 과 같은 크기라 차이는 아래 항에서 나온다
+  eta: [0.4, 0.4, 0.4]     # m/s^2, switching gain: DOB 가 남긴 |d - d_hat| 만 덮으면 된다
+  phi: [0.4, 0.4, 0.4]     # m/s, sat(s / phi) 의 boundary layer (chattering 없음. 그 안에서는 이득 eta / phi 처럼 동작)
+  u_lpf_hz: 0.0            # 선택: u_fb 의 1차 low-pass [Hz], 0 = 꺼짐 (잡음 속 거친 명령용)
+  dob:                     # 기체 자신의 속도로 돈다: v_dot = (a_r + u) + d. 그래서 이웃의 움직임은 외란이 아니다
+                           # (오차 e_v 로 돌리면 모든 DOB 가 이웃을 쫓아 ring 이 진동했다)
+    enable: true
+    l: 4.0                 # rad/s, observer 대역 (d_hat 이 d 를 1/l = 0.25 s 늦게 따른다). 아래 inner_model 과 함께면
+                           # 2, 4, 6 모두 helix 와 waypoint 임무를 날았다 (공격 오차 164 / 130 / 112 mm).
+                           # 자세 루프 모델이 없으면 DOB 가 그 루프의 지연을 외란으로 보고 일부 시작 조건에서 ring 이
+                           # 진동했다 (지연 0 또는 단순 0.05 s: 진동, 0.3 s: 없음)
+    inner_model:           # 명령 가속이 실제 가속이 되는 과정 (자세 루프). DOB 의 모델 입력에 쓴다
+      r: [37.0, 37.0, 400.0]   # m/s^2 per s^2: 자세 기준의 각가속도 한계를 가속으로 본 값,
+                               # g * cmd_filter.td.r (9.8 * 3.8). z 는 추력이라 자세 지연이 없어 큰 값
+      h0: 0.05             # s, 소신호 지연은 약 2 h0
+    tau_in: 0.05           # s, 위 모델 뒤에 붙는 추가 1차 지연 (자세 추종)
+    gate: 1.0              # m/s, |s| 가 이보다 크면 DOB 를 멈춘다 (0 으로 감쇠): 자세 기준이 rate 제한되어
+                           # 모델이 맞지 않는 접근 구간
+    d_max: 3.0             # m/s^2, d_hat clamp (= attack.w_max)
+
+adp:                       # 비교 기준 (controllers/adp_reference.py): 참고 노드의 HJI critic + IIR 법칙
+  gamma: 2.0               # 참고 노드 GAMMA
+  Q_pos: 1.0               # 참고 노드 Q_POS
+  Q_vel: 1.0               # 참고 노드 Q_VEL
+  R: 1.0                   # 참고 노드 R_COST
+  T: 1.0                   # 참고 노드 Tm = I
+  alpha: [60.0, 80.0, 80.0]      # 참고 노드 ALPHA_VEC, 가중치별 학습률, phi = [|e_p|^2, |e_v|^2, e_p.e_v]
+  W_init: [1.40, 1.40, 1.61]     # 참고 노드 W_INIT_VEC (gamma 2 의 해석해 W* 는 [1.819, 2.101, 2.309])
+  learn: true
+  drag_ff: true            # 참고 노드에는 drag feed-forward 가 없다. true = 다른 제어기와 같은 FF2
+
+# position loop 가 되먹임하는 속도 (flight/vel_blend.py): N, E 축에서 v_fb = v_hat + LPF_fc(dp_hat/dt - v_hat).
+# 기본 꺼짐, swarm / field profile 이 켠다. 이유: optical flow 가 없고 (Isaac) 실기 수준 IMU 잡음이 있으면 EKF2 속도에
+# 위치에는 없는 느린 오차가 생기고, Kd/Kp 가 그것을 위치 편차로 바꾼다 (H-inf 50 Hz: 1.83 s x dv).
+# 제어기 바깥의 전처리다.
+vel_blend:
+  enabled: false
+  fc_hz: 0.3          # 이보다 낮은 대역: EKF 위치의 미분, 높은 대역: EKF 속도
+  axes: [0, 1]        # N, E (높이는 range / baro 에서 오고 이런 오차가 없었다)
+  jump_mps: 1.0       # 이보다 큰 innovation 은 건너뛴다 (EKF 위치 리셋, 오래된 샘플)

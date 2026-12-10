@@ -1,0 +1,6 @@
+function style_axes(ax)
+% 논문용 axes: box, 옅은 grid, 안쪽 tick, Helvetica 8 pt.
+set(ax, 'Box', 'on', 'XGrid', 'on', 'YGrid', 'on', 'ZGrid', 'on', 'GridLineStyle', '-', 'GridColor', [0.15 0.15 0.15], ...
+    'GridAlpha', 0.12, 'TickDir', 'in', 'LineWidth', 0.5, 'FontName', 'Helvetica', 'FontSize', 8, ...
+    'XColor', [0.15 0.15 0.15], 'YColor', [0.15 0.15 0.15], 'ZColor', [0.15 0.15 0.15]);
+end

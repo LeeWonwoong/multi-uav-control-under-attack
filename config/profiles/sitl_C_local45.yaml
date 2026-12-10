@@ -1,0 +1,33 @@
+# isaac45_local (RHUKF 시뮬레이터 run_sim.py). 같은 PC 의 RL 작업 큐가 끝난 뒤에만,
+# ros2_pegasus_isaac/isaac_launch.sh (guard 있음) 로 띄운다. G 는 잠정값이라 SITL 에서 먼저 식별한다.
+name: sitl_C_local45
+target: isaac45_local
+wiring: C
+controller: baseline_pd
+include:
+  vehicle: ../vehicle_isaac45_local.yaml
+  position: ../position.yaml
+  attitude: ../attitude.yaml
+  cmd_filter: ../cmd_filter.yaml
+  attack: ../attack.yaml
+  trajectory: ../trajectory.yaml
+  node: ../node.yaml
+  sitl_env: ../sitl_env.yaml
+sim:
+  plant_vehicle: ../vehicle_isaac45_local.yaml
+  plant_hz: 1000
+  duration: 60.0
+  seed: 0
+  ladder: true
+  start_p: [0.0, 0.0, -2.5]
+  start_yaw: 0.0
+  settle_s: 3.0
+  wind: {enable: false, mean_ned: [0.0, 0.0, 0.0], sigma: [0.0, 0.0, 0.0], tau: 2.0, c_drag: 0.0314}
+  diverge_m: 50.0
+ros:                         # shell 의 ROS_DOMAIN_ID 가 domain_id 와 다르면 main.py 가 --mode sitl 을 거부한다
+  domain_id: 37              # = sitl_env.yaml ros_domain_id (isaac_launch.sh 가 export 한다. RL 큐는 0)
+  localhost_only: true
+overrides:
+  node.pilot_surrogate.enable: true
+  node.pilot_surrogate.takeoff_alt: 2.5
+  trajectory.pattern: hover

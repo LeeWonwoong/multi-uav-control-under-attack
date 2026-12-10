@@ -1,0 +1,66 @@
+# Attitude loop (inner). 100 Hz, SITL 에서는 vehicle_attitude 샘플마다 한 틱.
+# "참고 노드" = docs/reference/singleUAV_offboard_adp.py.
+rate_hz: 100
+
+# 제어기 출력의 좌표:
+#   euler: J(Theta) Theta_dd + C Theta_d = u_r 에서 설계. 사슬이 tau = W^T u_r = T^-T u_r 로 바꾼다
+#   body : I omega_dot + omega x I omega = tau 에서 설계. 출력이 곧 body torque (W^T 없음)
+output_frame: euler
+
+lqr:                       # controllers/attitude_lqr.py. 시작값은 참고 노드 QBAR_ATT, QBAR_OM, RBAR
+  Q_diag: [400.0, 400.0, 400.0, 40.0, 40.0, 40.0]   # e = [Theta - Theta_ref; Theta_dot - z2]
+  R_diag: [3257.9, 3257.9, 3257.9]
+  integral: false          # 적분 없음. 실기 무게중심 pitch trim 은 lqi 블록 (적분 상태) 이 맡는다
+  Qi_diag: [0.0, 0.0, 0.0]
+  discrete: true           # dt = 1/rate_hz 의 이산 이득
+  gains_file: config/gains/attitude_lqr_{hz}hz.npz   # {hz} = rate_hz
+
+lqi:                       # controllers/attitude_lqi.py: attitude LQR + 적분 상태
+  Q_diag: [400.0, 400.0, 400.0, 40.0, 40.0, 40.0]   # lqr 와 같음
+  R_diag: [3257.9, 3257.9, 3257.9]
+  integral: true           # e_aug = [int e_Theta; e_Theta; e_Theta_dot] -> K (3, 9) = [K_i | K_theta | K_omega]
+  Qi_diag: [100.0, 100.0, 10.0]   # 시작값. 0 보다 커야 한다 (Qi = 0 이면 안정화 해가 없다)
+  integral_max: 1.5        # rad s, int e_Theta clamp. K_i * 1.5 까지의 일정 토크를 상쇄한다
+  discrete: true
+  gains_file: config/gains/attitude_lqi_{hz}hz.npz
+
+# sdre | sdre_lqi (controllers/attitude_sdre.py) 는 자기 블록이 없다. 위 lqr / lqi 블록의 Q, R (와 Qi) 을 그대로 쓰고,
+# 매 틱 현재 자세에서 고정한 모델로 Riccati 방정식을 다시 푼다. hover gains 파일은 시작값이자 풀이 실패 때의 대체값이다.
+
+baseline_pd:               # harness 점검용 (controllers/baseline_pd.py). 비교 대상 제어기가 아니다
+  omega_n: [8.0, 8.0, 4.0] # rad/s
+  zeta: [0.8, 0.8, 0.8]
+  ki: [0.0, 0.0, 0.0]      # rad/s^3, 선택 trim 적분기 (ki < kp*kd 이면 안정). numpy_real 이 켠다
+  i_max: [10.0, 10.0, 1.0] # rad/s^2, ki*int(e) clamp (x I = N m: 약 0.2 / 0.2 / 0.04)
+  coriolis: exact          # exact = frames.compute_C_exact (Euler-Lagrange 와 일치) | ref = 참고 노드 compute_C 사본
+
+limits:
+  # N m, body torque clip (참고 노드 TQ_LIMIT_XY / TQ_LIMIT_Z). 도달 가능한 각가속도를 tau/I 로 묶는다
+  # (isaac5: 8.0 / 7.8 / 0.40 rad/s^2). PX4 권한 I*G (4.2 / 3.7 / 1.4 N m) 보다 훨씬 작다.
+  # cmd_filter.yaml 의 TD 가속 한계 r 은 이 clip 에서 정한다 (J r <= ff_budget_frac * tau_body_max). clip 을 올리면 r 도 올린다.
+  tau_body_max: [0.1752, 0.1752, 0.0148]
+  u_fb_max: 0.0876                         # N m, feedback 포화 (참고 노드 UT_MAX)
+
+smc:                       # SMC + DOB (controllers/attitude_smc.py, controllers/dob.py). [roll, pitch, yaw]
+  lambda: [4.0, 4.0, 2.0]  # 1/s, sliding surface s = e_dot + lambda e
+  k: [4.0, 4.0, 2.0]       # 1/s, reaching gain. 선형 몫: e 에 k lambda = 16 / 16 / 4 1/s^2 (attitude LQR 의
+                           # roll 강성 k_theta / I = 16 과 같다), e_dot 에 lambda + k = 8 / 8 / 4 1/s
+  eta: [1.0, 1.0, 0.05]    # rad/s^2, switching gain (yaw 는 torque clip 이 0.40 rad/s^2 밖에 주지 않아 작다)
+  phi: [0.5, 0.5, 0.2]     # rad/s, boundary layer
+  dob:
+    enable: true
+    l: 5.0                 # rad/s, observer 대역. numpy (실기 잡음 x1, seed 2 개, 위치 LQI / MPC / SMC) 에서 자세 오차
+                           # 0.14-0.19 deg 로 LQI 와 같고, 관성 +30 % 와 무게중심 토크 0.03 N m 에서 0.19-0.33 deg
+                           # (LQI 0.34-0.44, l 10 이면 0.40-0.66). torque std 는 LQI 보다 +3-10 % (l 10: +7-13 %):
+                           # l 이 클수록 gyro 잡음이 d_hat 으로 들어간다. DOB 를 끄면 무게중심 토크에서 3.2 deg
+    d_max: [2.0, 2.0, 0.1] # rad/s^2, d_hat clamp
+
+adp:                       # 비교 기준 (controllers/adp_reference.py): 참고 노드의 HJB critic + IIR 법칙
+  Q_att: 400.0             # 참고 노드 QBAR_ATT
+  Q_om: 40.0               # 참고 노드 QBAR_OM
+  R: 3257.9                # 참고 노드 RBAR
+  beta: [1000.0, 2.0, 20.0]      # 참고 노드 BETA_VEC
+  W_init: [151.8, 9.49, 40.0]    # 참고 노드 W_BAR_VEC
+  ut_max: 0.0876           # N m, 참고 노드 UT_MAX
+  learn: true
+  coriolis: exact          # exact = frames.compute_C_exact (다른 제어기와 같다) | ref = 참고 노드 compute_C

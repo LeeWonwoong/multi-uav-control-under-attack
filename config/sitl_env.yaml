@@ -1,0 +1,30 @@
+# isaac45_local launcher 전용 (ros2_pegasus_isaac/isaac_launch.sh). 같은 PC 에서 RHUKF 시뮬레이터 (연구실 Isaac
+# 시뮬레이터, run_sim.py) 의 RL 작업 큐가 돌고 있으면 띄우지 않는다 (아래 guard 가 거부한다).
+headless: true
+speed: 1.0                     # node timer 는 wall clock 과 무관하다 (PX4 timestamp_sample 로 틱). 그래도 1.0 으로 둔다
+ros_domain_id: 37              # RL 큐는 domain 0 을 쓴다
+rhukf_dir: ~/projects/Issacsim-rhukf
+env:
+  PYTHONDONTWRITEBYTECODE: "1"     # run_sim 이 RHUKF 의 env/ 와 swrl_config 를 import 한다: 그 저장소에 __pycache__ 를 남기지 않는다
+  PX4_PARAM_ATK_TQ_MAX: "0"        # SWORL allocator attack 을 무력화한다 (run_sim 이 ATK_EN=1 을 강제한다)
+  PX4_PARAM_ATK_TH_MAX: "0"
+  PX4_PARAM_ATK_SW_THR: "1.0"
+  PX4_PARAM_UXRCE_DDS_SYNCT: "0"   # /fmu/out stamp = PX4 원시 (= 시뮬레이션) 시각. 기본값 1 이면 Isaac 이 정확히 실시간이
+                                   # 아닐 때마다 client 의 offset filter 가 리셋되어, 원시 샘플 하나 뒤에 +0.2-0.4 s 점프가
+                                   # 생겼다 (wiring A 4 대 비행 42 회 모두에서 비행마다 1-6 번)
+optional_env:
+  PX4_PARAM_MPC_ACC_DECOUPLE: null # wiring A 에서 inversion 식 32/33 과 맞추려면 "0"
+  PX4_PARAM_COM_OF_LOSS_T: null    # offboard 신호 끊김 failsafe 시간 (null = PX4 기본값)
+guard:
+  ports: [8888, 14540, 14580, 18570, 4560]
+  # launcher 전용 (pgrep): Isaac / PX4 / agent / 큐 process 가 하나라도 있으면 로컬 실행을 막는다
+  procs_f: "isaac_plan_|scripts/isaac_run.sh|train.py|online_rl_main.py|run_sim.py|isaacsim/kit|launch_isaac_manual"
+  procs_x: "px4|MicroXRCEAgent"
+  # host_guard.py (launcher 와 main.py --mode sitl): RHUKF 고유 marker 만 본다. 그래서 isaac5_q250 참고 스택 (자기
+  # kit / px4 / agent) 을 큐로 오인하지 않는다. 그 밖에 cwd 가 rhukf_dir 아래인 process, command line 에 rhukf_dir
+  # 또는 큐 결과 경로가 있는 process, marker 의 자식 process 도 marker 다. main.py 는 marker 가 같은 ROS_DOMAIN_ID 를
+  # 쓸 때 (또는 marker 가 있고 domain 이 0 일 때) 만 거부한다.
+  queue_markers_f: "isaac_plan_|scripts/isaac_run.sh|online_rl_main.py|launch_isaac_manual"
+  ignore: []
+  tmp_free_gb_min: 20
+  ready_timeout_s: 300

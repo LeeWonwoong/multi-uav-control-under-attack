@@ -1,0 +1,161 @@
+#####
+#
+# uXRCE-DDS topic list for a field vehicle flown by the companion controller of this repository.
+# Kept ASCII-only: PX4's generate_dds_topics.py opens this file with the locale's default encoding.
+#
+# Base: PX4 v1.16.2 src/modules/uxrce_dds_client/dds_topics.yaml (upstream v1.16.2 + /fmu/out/vehicle_thrust_setpoint and
+# vehicle_torque_setpoint).  The subscriptions below are that file's, unchanged.  Only the publications are cut down to
+# what the node reads (ros2_pegasus_isaac/px4_io.py, state_source split), the pilot's attack switch
+# (manual_control_setpoint, attack.trigger rc, attack/rc_gate.py) and the small protocol topics of the ROS 2 interface.
+# No ActuatorAttack: the attack is added on the Jetson to the acceleration command (a_bar = a_cmd + w), not in the PX4
+# allocator, so the SWORL ATK_* patch is not needed.
+#
+# Rates: no rate_limit keys and no rate_limit patch.  v1.16.2 caps every publication at one message per 10 ms
+# (UXRCE_DEFAULT_POLL_RATE, dds_topics.h.em), so vehicle_attitude and vehicle_angular_velocity arrive at ~100 Hz and
+# vehicle_local_position at the EKF2 update rate (EKF2_PREDICT_US 10000 -> ~100 Hz).  The node refuses to start unless
+# the mean attitude period is dt_att +-10 % (9-11 ms: a stream that is too fast is refused too) with p99 <= 20 ms, and
+# the mean position-sample period is <= 1.1 x 20 ms with p99 <= 40 ms (NodeCore._measure_rates,
+# node.yaml safety.rate_check mean_tol / p99_ratio).
+#
+# Serial budget, estimated from the message definitions with 24 B overhead per message (the same estimate gives
+# 30.6 kB/s for the lab's low-bandwidth list, which targets 30 kB/s on a ~80 kB/s 921600-baud link):
+#   this list ~54 kB/s (manual_control_setpoint <= ~10 kB/s of it: ~96 B per RC frame, at most 100 Hz);
+#   without vehicle_angular_velocity (wiring A only) ~47 kB/s.  The low-bandwidth list was estimated at 30.6 kB/s and
+#   measured at 20.5 kB/s on the vehicle, so the estimate is on the high side.
+#
+# Build: scripts/build_field_firmware.sh (refuses while the RHUKF queue runs; backs up and restores the tree's yaml;
+# separate build folder build/px4_fmu-v6c_lqrfield, so neither the SITL tree nor an existing build folder is touched).
+# Output: config/px4_firmware/out/*.px4 + .md5.
+# On the Jetson: px4_msgs of release/1.16 (no ActuatorAttack needed), ROS_DOMAIN_ID = the FC's UXRCE_DDS_DOM_ID, and
+# check `ros2 topic hz /fmu/out/vehicle_attitude` (~100), `/fmu/out/vehicle_local_position` (~100) and
+# `/fmu/out/manual_control_setpoint` (> 0; flip the switch and watch aux1) before flying.
+# PX4 parameters to decide for offboard (https://docs.px4.io/v1.16/en/flight_modes/offboard): COM_OF_LOSS_T,
+# COM_OBL_RC_ACT, COM_RC_OVERRIDE (stick takeover is off for offboard by default).
+#
+#####
+publications:
+
+  # ---- protocol topics of the ROS 2 interface (event driven, small)
+  - topic: /fmu/out/register_ext_component_reply
+    type: px4_msgs::msg::RegisterExtComponentReply
+
+  - topic: /fmu/out/arming_check_request
+    type: px4_msgs::msg::ArmingCheckRequest
+
+  - topic: /fmu/out/mode_completed
+    type: px4_msgs::msg::ModeCompleted
+
+  - topic: /fmu/out/message_format_response
+    type: px4_msgs::msg::MessageFormatResponse
+
+  - topic: /fmu/out/vehicle_command_ack
+    type: px4_msgs::msg::VehicleCommandAck
+
+  - topic: /fmu/out/timesync_status
+    type: px4_msgs::msg::TimesyncStatus
+
+  # ---- what the node reads (state_source split)
+  - topic: /fmu/out/vehicle_status
+    type: px4_msgs::msg::VehicleStatus
+
+  - topic: /fmu/out/vehicle_attitude                 # drives the control tick (100 Hz attitude, 50 Hz position step)
+    type: px4_msgs::msg::VehicleAttitude
+
+  - topic: /fmu/out/vehicle_local_position           # position and velocity, validity and EKF reset counters
+    type: px4_msgs::msg::VehicleLocalPosition
+
+  - topic: /fmu/out/vehicle_angular_velocity         # omega; needed for wiring C (companion attitude controller), not for A
+    type: px4_msgs::msg::VehicleAngularVelocity
+
+  - topic: /fmu/out/vehicle_torque_setpoint          # PX4's hover trim, read at the att -> C handover
+    type: px4_msgs::msg::VehicleTorqueSetpoint
+
+  - topic: /fmu/out/manual_control_setpoint          # the pilot's attack switch (aux1 = RC_MAP_AUX1), RC lost = valid false
+    type: px4_msgs::msg::ManualControlSetpoint
+
+
+# Create uORB::Publication
+subscriptions:
+  - topic: /fmu/in/register_ext_component_request
+    type: px4_msgs::msg::RegisterExtComponentRequest
+
+  - topic: /fmu/in/unregister_ext_component
+    type: px4_msgs::msg::UnregisterExtComponent
+
+  - topic: /fmu/in/config_overrides_request
+    type: px4_msgs::msg::ConfigOverrides
+
+  - topic: /fmu/in/arming_check_reply
+    type: px4_msgs::msg::ArmingCheckReply
+
+  - topic: /fmu/in/message_format_request
+    type: px4_msgs::msg::MessageFormatRequest
+
+  - topic: /fmu/in/mode_completed
+    type: px4_msgs::msg::ModeCompleted
+
+  - topic: /fmu/in/config_control_setpoints
+    type: px4_msgs::msg::VehicleControlMode
+
+  - topic: /fmu/in/distance_sensor
+    type: px4_msgs::msg::DistanceSensor
+
+  - topic: /fmu/in/manual_control_input
+    type: px4_msgs::msg::ManualControlSetpoint
+
+  - topic: /fmu/in/offboard_control_mode
+    type: px4_msgs::msg::OffboardControlMode
+
+  - topic: /fmu/in/onboard_computer_status
+    type: px4_msgs::msg::OnboardComputerStatus
+
+  - topic: /fmu/in/obstacle_distance
+    type: px4_msgs::msg::ObstacleDistance
+
+  - topic: /fmu/in/sensor_optical_flow
+    type: px4_msgs::msg::SensorOpticalFlow
+
+  - topic: /fmu/in/goto_setpoint
+    type: px4_msgs::msg::GotoSetpoint
+
+  - topic: /fmu/in/telemetry_status
+    type: px4_msgs::msg::TelemetryStatus
+
+  - topic: /fmu/in/trajectory_setpoint
+    type: px4_msgs::msg::TrajectorySetpoint
+
+  - topic: /fmu/in/vehicle_attitude_setpoint
+    type: px4_msgs::msg::VehicleAttitudeSetpoint
+
+  - topic: /fmu/in/vehicle_mocap_odometry
+    type: px4_msgs::msg::VehicleOdometry
+
+  - topic: /fmu/in/vehicle_rates_setpoint
+    type: px4_msgs::msg::VehicleRatesSetpoint
+
+  - topic: /fmu/in/vehicle_visual_odometry
+    type: px4_msgs::msg::VehicleOdometry
+
+  - topic: /fmu/in/vehicle_command
+    type: px4_msgs::msg::VehicleCommand
+
+  - topic: /fmu/in/vehicle_command_mode_executor
+    type: px4_msgs::msg::VehicleCommand
+
+  - topic: /fmu/in/vehicle_thrust_setpoint
+    type: px4_msgs::msg::VehicleThrustSetpoint
+
+  - topic: /fmu/in/vehicle_torque_setpoint
+    type: px4_msgs::msg::VehicleTorqueSetpoint
+
+  - topic: /fmu/in/actuator_motors
+    type: px4_msgs::msg::ActuatorMotors
+
+  - topic: /fmu/in/actuator_servos
+    type: px4_msgs::msg::ActuatorServos
+
+  - topic: /fmu/in/aux_global_position
+    type: px4_msgs::msg::VehicleGlobalPosition
+
+# Create uORB::PublicationMulti
+subscriptions_multi:

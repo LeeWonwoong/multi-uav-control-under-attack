@@ -1,0 +1,70 @@
+# 실기 3 대, 기체별 node (Jetson 마다 하나), wiring A. 실외 비행용 초안.
+# 조종사가 시동, 이륙, 시작점 hover, 착륙을 직접 한다. 각자 아무 때나 OFFBOARD 로 바꾸면 (node 가 그 점을 hold)
+# 운용자가 지상국에서 GO (swarm_ground.py, 키 g) 를 누르고 세 대가 함께 출발한다. 끝나면 모두 자리에서 hold 하고
+# 조종사가 착륙시킨다. 공격: 운용자의 키 'a'.
+# 배치 = config/profiles/sitl_swarm3_local45.yaml (Isaac 리허설). UAV 1 은 start_p[0] 에서 전원을 켜야 한다
+# (multi.swarm.origin uav1: UAV 1 의 EKF origin 이 임무 좌표계의 그 점이다).
+#   on Jetson n:  ROS_DOMAIN_ID=1n python3 -m ros2_pegasus_isaac.swarm_main --uav n --mode field \
+#                     --profile config/profiles/field_swarm3.yaml --controller lqi --out results/field/swarm3_uav<n>
+#   laptop:       python3 -m ros2_pegasus_isaac.swarm_ground --profile config/profiles/field_swarm3.yaml
+# FC n: UXRCE_DDS_DOM_ID = 10+n, MAV_SYS_ID = n, UXRCE_DDS_SYNCT = 0. 아직 날려 보지 않았다. 배치와 min_sep 은
+# 비행 전에 확인한다 (GPS 만 쓸 때의 상대 오차는 가정이다. RTK 면 더 줄일 수 있다).
+name: field_swarm3
+target: real_q250
+wiring: A
+controller: baseline_pd
+att_controller: px4
+include:
+  vehicle: ../vehicle_real_q250.yaml
+  position: ../position.yaml
+  attitude: ../attitude.yaml
+  cmd_filter: ../cmd_filter.yaml
+  attack: ../attack.yaml
+  trajectory: ../trajectory.yaml
+  node: ../node.yaml
+  multi: ../multi.yaml
+sim:
+  plant_vehicle: ../vehicle_real_q250.yaml
+  plant_hz: 1000
+  duration: 45.0
+  seed: 0
+  ladder: false
+  start_p: [0.0, 0.0, -5.0]
+  start_yaw: 0.0
+  settle_s: 12.0
+  wind: {enable: false, mean_ned: [0.0, 0.0, 0.0], sigma: [0.0, 0.0, 0.0], tau: 2.0, c_drag: 0.0314}
+  diverge_m: 50.0
+overrides:
+  attitude.lqi.gains_file: config/gains/attitude_lqi_{hz}hz_real.npz   # wiring C 는 이 기체의 관성으로 설계한 이득이
+                                                                    # 필요하다 (scripts/design_gains.py). 파일이 없으면 preflight 가 C 를 거부한다
+  node.handover.trim_bias: all             # wiring C 는 모든 자세 제어기에서 PX4 hover trim 토크를 bias 로 유지한다 (clip 이 적분도 묶기 때문)
+  position.vel_blend.enabled: true         # 0.3 Hz 아래에서 되먹임 속도를 EKF 위치에 맞춘다 (flight/vel_blend.py; Isaac 잡음 x0.5: 20 -> 13 cm, 여유 -0.6 deg)
+  node.pilot_surrogate.enable: false
+  node.safety.max_radius: 9.0              # 각 기체의 OFFBOARD 시작점 기준: 시작점 -> 자리 5.9 m + 원 2 m
+  node.safety.max_alt_dev: 2.5
+  node.safety.max_descent_below_start: 1.5
+  trajectory.pattern: circle
+  trajectory.circle.radius: 2.0
+  trajectory.circle.period: 30.0
+  trajectory.circle.turns: 1.5
+  trajectory.circle.ramp: 3.0
+  trajectory.circle.helix_rate: 0.0
+  multi.adjacency: [[0, 1, 0], [0, 0, 1], [1, 0, 0]]
+  multi.pinning: [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
+  multi.leaders.home: [0.0, 0.0, -5.0]
+  multi.leaders.offsets: [[-2.8868, -5.0, 0.0], [5.7735, 0.0, 0.0], [-2.8868, 5.0, 0.0]]
+  multi.start_p: [[-1.51, -7.86, -5.0], [7.56, 2.62, -5.0], [-6.05, 5.24, -5.0]]
+  multi.attack_phase_deg: [0, 120, 240]
+  multi.swarm.frame: gps
+  multi.swarm.origin: uav1
+  multi.swarm.start: go
+  multi.swarm.min_sep_m: 2.5
+  multi.swarm.start_timeout_s: 600.0       # 각 기체가 ready 가 된 때부터. 조종사에게 시간이 필요하다
+  multi.swarm.gather.enabled: true   # GO 뒤 임무 시각 0 의 자리로 모이고, 모두 2 s 머문 뒤 3 s 더 기다렸다 출발
+  attack.enabled: true                     # 준비만 해 둔다. TRACK 중 운용자가 'a' 를 눌러야 공격이 시작된다
+  attack.profile: sine                     # (trigger rc, source ground). false 면 지상 키가 아무 일도 하지 않는다
+  attack.trigger: rc
+  attack.rc.source: ground                 # 운용자의 키 'a'
+  attack.rc.max_s: 60.0                    # 한 번 켜면 최대 60 s ('s' 로 끈다)
+  attack.w_max: 0.5                        # 실기 상한 (config/field_caps.yaml)
+  attack.gain: 0.4

@@ -1,0 +1,41 @@
+# 목표각 미분 생성기: 위치 주기의 Theta_d 계단 -> 자세 주기의 (z1, z2, z2dot).
+# 설계와 수치는 docs/CMD_FILTER.md. 축별 배열은 모두 [roll, pitch, yaw]. "참고 노드" = docs/reference/singleUAV_offboard_adp.py.
+generator: td                 # td (기본, Han TD) | lin3 (참고 노드 AttitudeDiff) | cf (2차 command filter) | analytic (stub) | fd (비교 전용)
+z1_source: filtered           # filtered (z1) | raw (붙잡은 Theta_d, 참고 노드 방식)
+wrap: [false, false, true]    # yaw 는 wrap 안전
+dt_nominal: 0.01              # s, 자세 주기
+dt_clip: [0.005, 0.03]        # s, 잰 dt (timestamp_sample 차) 를 이 범위로 자른다
+
+# input_hold (zoh | foh) 와 td.h0 는 위치 주기에 따라 달라서 아래 rate_presets 에 있다.
+# 두 주기 모두에 같은 값을 강제하려면 여기 최상위에 쓴다 (또는 --set cmd_filter.td.h0=[...]).
+# 최상위 키가 preset 보다 우선한다 (common.params.effective_cmd_filter, main.py 가 값의 출처를 출력한다).
+td:
+  # rad/s^2, 가속 한계 = feed-forward torque 예산 (docs/CMD_FILTER.md §4 규칙 3):
+  #   J(0)_ii * r_i <= ff_budget_frac * attitude.limits.tau_body_max_i   (J(0) = I, tests/test_params.py 가 검사)
+  #   isaac5 (I 0.0219/0.0226/0.0369, clip 0.1752/0.1752/0.0148 N m): frac 0.5 에서 r <= 4.0 / 3.88 / 0.20
+  #   (frac 0.2 로 r 약 1.5 이면 CMD_FILTER §5 정현파에서 TD 지연이 50 Hz 기준 60 -> 130 ms 로 두 배. frac 0.5 는 80 ms)
+  r:  [3.9, 3.8, 0.2]
+  ff_budget_frac: 0.5         # feed-forward J z2dot 이 쓸 수 있는 body torque clip 의 몫 (나머지는 feedback)
+lin3:
+  fn_hz: 6.0                  # 참고 노드 DIFF_FN
+cf:
+  omega_n: [30.0, 30.0, 15.0] # rad/s
+  zeta:    [0.8, 0.8, 0.9]
+  method: exact               # exact | semi_implicit (saturate: true 면 semi_implicit 로 고정)
+  saturate: false             # 아래 크기 / 속도 / 가속 한계를 적용
+  mag_lim_deg: null           # null -> position.limits.tilt_max_deg
+  rate_lim: [3.84, 3.84, 3.49]  # rad/s (PX4 MC_*RATE_MAX 220/220/200 deg/s)
+  acc_lim:  [3.9, 3.8, 0.2]     # rad/s^2, = td.r (같은 feed-forward 예산, 규칙 4)
+  substeps: 4
+
+# 위치 주기가 입력 계단을 바꾼다: 50 Hz 면 Theta_d 가 자세 틱 2 번마다, 100 Hz 면 매 틱 바뀐다 (계단 없음).
+# use_rate_preset 이면 현재 주기의 블록이 input_hold 와 td.h0 의 기본값을 준다 (위 최상위 키가 우선).
+# 수치는 docs/CMD_FILTER.md §5.
+use_rate_preset: true
+rate_presets:
+  50:
+    input_hold: foh           # foh 가 20 ms 계단을 편다 (CMD_FILTER §5)
+    td: {h0: [0.02, 0.02, 0.03]}
+  100:
+    input_hold: zoh           # 100 Hz 에는 계단이 없어 foh 는 10 ms 지연만 더한다
+    td: {h0: [0.02, 0.02, 0.03]}

@@ -1,0 +1,64 @@
+# 실기 1 대의 단일 추적을 기체별 node 로 한다 (field_swarm3 와 같은 절차: 조종사가 hover 하고 OFFBOARD 로 바꾸면
+# 운용자가 지상국에서 GO 를 누른다. 'a' 로 공격을 켜고 끄며, 끝나면 기체가 hold 하고 조종사가 착륙시킨다).
+# config/profiles/field_A_track.yaml 과 같은 원을 OFFBOARD 지점에서 시작한다.
+#   Jetson:  ROS_DOMAIN_ID=11 python3 -m ros2_pegasus_isaac.swarm_main --uav 1 --mode field \
+#                --profile config/profiles/field_swarm1.yaml --controller lqi --out results/field/swarm1
+#   laptop:  python3 -m ros2_pegasus_isaac.swarm_ground --profile config/profiles/field_swarm1.yaml
+# FC: UXRCE_DDS_DOM_ID = 11, MAV_SYS_ID = 1, UXRCE_DDS_SYNCT = 0 (3 대 비행의 UAV 1 과 같은 설정).
+name: field_swarm1
+target: real_q250
+wiring: A
+controller: baseline_pd
+att_controller: px4
+include:
+  vehicle: ../vehicle_real_q250.yaml
+  position: ../position.yaml
+  attitude: ../attitude.yaml
+  cmd_filter: ../cmd_filter.yaml
+  attack: ../attack.yaml
+  trajectory: ../trajectory.yaml
+  node: ../node.yaml
+  multi: ../multi.yaml
+sim:
+  plant_vehicle: ../vehicle_real_q250.yaml
+  plant_hz: 1000
+  duration: 63.0
+  seed: 0
+  ladder: false
+  start_p: [0.0, 0.0, -5.0]
+  start_yaw: 0.0
+  settle_s: 12.0
+  wind: {enable: false, mean_ned: [0.0, 0.0, 0.0], sigma: [0.0, 0.0, 0.0], tau: 2.0, c_drag: 0.0314}
+  diverge_m: 50.0
+overrides:
+  attitude.lqi.gains_file: config/gains/attitude_lqi_{hz}hz_real.npz   # wiring C 는 이 기체의 관성으로 설계한 이득이
+                                                                    # 필요하다 (scripts/design_gains.py). 파일이 없으면 preflight 가 C 를 거부한다
+  node.handover.trim_bias: all             # wiring C 는 모든 자세 제어기에서 PX4 hover trim 토크를 bias 로 유지한다 (clip 이 적분도 묶기 때문)
+  position.vel_blend.enabled: true         # 0.3 Hz 아래에서 되먹임 속도를 EKF 위치에 맞춘다 (flight/vel_blend.py; Isaac 잡음 x0.5: 20 -> 13 cm, 여유 -0.6 deg)
+  node.pilot_surrogate.enable: false
+  node.safety.max_radius: 9.0              # 각 기체의 OFFBOARD 시작점 기준: 시작점 -> 자리 5.9 m + 원 2 m
+  node.safety.max_alt_dev: 2.5
+  node.safety.max_descent_below_start: 1.5
+  trajectory.pattern: circle
+  trajectory.circle.radius: 3.0            # field_A_track 과 같다: OFFBOARD 지점을 지나고 중심은 3 m 남쪽, 0.63 m/s
+  trajectory.circle.period: 30.0
+  trajectory.circle.turns: 2.0
+  trajectory.circle.ramp: 3.0
+  trajectory.circle.helix_rate: 0.025
+  multi.adjacency: [[0]]
+  multi.pinning: [[1]]
+  multi.leaders.home: [0.0, 0.0, -2.5]
+  multi.leaders.offsets: [[0.0, 0.0, 0.0]]
+  multi.start_p: [[0.0, 0.0, -2.5]]
+  multi.attack_phase_deg: [0]
+  multi.swarm.frame: start                 # 조종사가 OFFBOARD 로 바꾼 곳에서 궤적이 시작한다
+  multi.swarm.start: go
+  multi.swarm.start_timeout_s: 600.0       # 각 기체가 ready 가 된 때부터. 조종사에게 시간이 필요하다
+  multi.swarm.gather.enabled: true   # GO 뒤 임무 시각 0 의 자리로 모이고, 모두 2 s 머문 뒤 3 s 더 기다렸다 출발
+  attack.enabled: true                     # 준비만 해 둔다. TRACK 중 운용자가 'a' 를 눌러야 공격이 시작된다
+  attack.profile: sine                     # (trigger rc, source ground). false 면 지상 키가 아무 일도 하지 않는다
+  attack.trigger: rc
+  attack.rc.source: ground                 # 운용자의 키 'a'
+  attack.rc.max_s: 60.0                    # 한 번 켜면 최대 60 s ('s' 로 끈다)
+  attack.w_max: 0.5                        # 실기 상한 (config/field_caps.yaml)
+  attack.gain: 0.4

@@ -1,0 +1,52 @@
+# 실기 단일 기체 추적, 공격은 조종사 스위치로.
+# Wiring A: 자체 위치 제어기 -> acceleration setpoint, 자세는 PX4. 조종사가 시동, 이륙, OFFBOARD 전환을 한다.
+# --mode field 에서는 대리 조종사와 vehicle_command 를 거부한다.
+#   python3 main.py --mode field --profile config/profiles/field_A_track.yaml --controller lqi --attack gamma2    # 실기는 LQI (적분)
+#   --attack gamma2 | gamma16 | sine (attack/presets.py) 로 신호를 준비한다. --attack 이 없으면 아무것도 넣지 않는다.
+# 공격 (attack/rc_gate.py): node 가 추적하는 동안 조종사가 RC_MAP_AUX1 스위치를 off -> on 으로 돌리면 최대
+# attack.rc.max_s (20 s, ramp-in 0.5 s) 의 공격 한 번. 스위치 off, RC 끊김, 추적 끝, trip 이면 w = 0.
+# 펌웨어: config/px4_firmware/dds_topics_lqr_field.yaml (attitude 약 100 Hz, local_position 약 100 Hz,
+# manual_control_setpoint). 시작 때 주기 검사가 20 Hz 저대역 펌웨어를 거부한다.
+name: field_A_track
+target: real_q250
+wiring: A
+controller: baseline_pd
+att_controller: px4                        # 자세는 PX4 (Isaac 위치 제어기 실행 sitl_multi_local45.yaml 과 같다).
+                                           # 그림자 자세 이득이 필요 없다
+include:
+  vehicle: ../vehicle_real_q250.yaml
+  position: ../position.yaml
+  attitude: ../attitude.yaml
+  cmd_filter: ../cmd_filter.yaml
+  attack: ../attack.yaml
+  trajectory: ../trajectory.yaml
+  node: ../node.yaml
+sim:
+  plant_vehicle: ../vehicle_real_q250.yaml
+  plant_hz: 1000
+  duration: 80.0
+  seed: 0
+  ladder: false
+  start_p: [0.0, 0.0, -2.5]
+  start_yaw: 0.0
+  settle_s: 3.0
+  wind: {enable: false, mean_ned: [0.0, 0.0, 0.0], sigma: [0.0, 0.0, 0.0], tau: 2.0, c_drag: 0.0314}
+  diverge_m: 50.0
+overrides:
+  position.vel_blend.enabled: true         # 0.3 Hz 아래에서 되먹임 속도를 EKF 위치에 맞춘다 (flight/vel_blend.py; Isaac 잡음 x0.5: 20 -> 13 cm, 여유 -0.6 deg)
+  node.pilot_surrogate.enable: false
+  node.safety.max_radius: 9.0              # m, 실기 비행 반경 9 m
+  node.safety.max_alt_dev: 2.5             # m, |z - z_start| (상한 3.0, config/field_caps.yaml)
+  node.safety.max_descent_below_start: 1.5 # m, OFFBOARD 시작점 아래로 이만큼이면 trip (2.5 m 에서 시작하면 지면 위 1.0 m)
+  # OFFBOARD 시작점을 지나고 중심이 그 3 m 남쪽인 상승 원: 가장 먼 점 6 m (< max_radius 9),
+  # 0.63 m/s (Isaac helix R 5 m / 45 s: 0.70 m/s), 2 바퀴 = 60 s, 0.025 m/s x 60 s = 1.5 m 상승 (< max_alt_dev 2.5)
+  trajectory.pattern: circle
+  trajectory.circle.radius: 3.0
+  trajectory.circle.period: 30.0
+  trajectory.circle.turns: 2.0
+  trajectory.circle.helix_rate: 0.025
+  attack.enabled: false                    # --attack gamma2 | gamma16 | sine 이 켠다
+  attack.trigger: rc
+  attack.w_max: 0.5                        # m/s^2, 실기 공격의 |w| clip (<= 0.5, 상한은 field_caps.yaml)
+  attack.gain: 0.4                         # sine 전용 (game preset 은 gain 1): 축당 0.4 x 0.8 = 0.32 m/s^2,
+                                           # |w| <= 0.45 < w_max 라 상한이 sine 을 찌그러뜨리지 않는다 (Isaac: 축당 1.2)

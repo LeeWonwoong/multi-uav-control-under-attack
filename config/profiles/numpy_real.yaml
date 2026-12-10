@@ -1,0 +1,38 @@
+# real_q250 근사 모델의 numpy closed-loop sim (선형 rotor, 23 ms 지연, coupling K, real_G 정규화).
+name: numpy_real
+target: real_q250
+wiring: C
+controller: baseline_pd
+include:
+  vehicle: ../vehicle_real_q250.yaml
+  position: ../position.yaml
+  attitude: ../attitude.yaml
+  cmd_filter: ../cmd_filter.yaml
+  attack: ../attack.yaml
+  trajectory: ../trajectory.yaml
+  node: ../node.yaml
+sim:
+  plant_vehicle: ../vehicle_real_q250.yaml
+  plant_hz: 1000
+  duration: 60.0
+  seed: 0
+  ladder: false
+  start_p: [0.0, 0.0, -2.5]
+  start_yaw: 0.0
+  settle_s: 3.0
+  wind: {enable: false, mean_ned: [0.0, 0.0, 0.0], sigma: [0.0, 0.0, 0.0], tau: 2.0, c_drag: 0.0314}
+  diverge_m: 50.0
+overrides:
+  # 실기 저대역 펌웨어의 센서 stream 은 20 Hz 지만 numpy 는 100 Hz 자세 루프를 유지한다
+  plant_vehicle.sensor.att_rate_hz: 100
+  plant_vehicle.sensor.pos_rate_hz: 100
+  # calibration 의 K_z = -0.00195 N m/N 은 hover 에서 -0.026 N m 로, yaw clip 0.0148 N m (참고 노드 TQ_LIMIT_Z) 보다 크고
+  # 실측 yaw trim (tau_n +0.0042 -> 0.0058 N m) 의 4.4 배다. numpy 플랜트에는 trim 과 맞는 값을 쓴다:
+  # K_z = -0.0058 / (1.34 * 9.80665) = -0.00044. x/y 는 RHUKF simulator calibration 값 그대로.
+  plant_vehicle.plant.coupling_K: [0.00182, 0.0121, -0.00044]
+  # K_y * m g = 0.159 N m pitch offset: 적분 없는 PD 는 약 7 deg 를 남긴다. harness 의 trim 적분기를 켠다
+  attitude.baseline_pd.ki: [40.0, 40.0, 10.0]
+  # 참고 노드의 body clip 0.1752 N m (TQ_LIMIT_XY) 는 실측 pitch trim (tau_n -0.0554 * G 164 * I 0.020 = 0.18 N m) 보다
+  # 작고 K_y m g = 0.159 N m 보다 겨우 크다: 기울수록 추력이 커져 clip 된 루프가 발산한다 (numpy 계산).
+  # 실기 wiring C 에는 더 큰 roll/pitch clip 이 필요하다 (실기 비행 전에 따로 정한다). numpy 는 0.35 를 쓴다.
+  attitude.limits.tau_body_max: [0.35, 0.35, 0.0148]

@@ -1,0 +1,21 @@
+# 실기 3 대의 FC 파라미터. scripts/field/fc_params.py 가 USB 로 넣는다 (또는 그 스크립트가 쓴 파일을 QGC 에서 불러온다).
+# 값마다 출처를 적는다. 기체 번호 n = UAV 1, 2, 3.
+# "lab Q250" = 같은 Q250 프레임, Pixhawk 6C, Jetson 배선을 쓰는 연구실 기체의 비행 로그 (PX4 1.15) 에서 읽은 값.
+per_vehicle:                         # {n} = 기체 번호 1..3
+  MAV_SYS_ID: {value: "{n}", type: int, src: "one MAVLink id per vehicle (QGC tells the three apart)"}
+  UXRCE_DDS_DOM_ID: {value: "10+{n}", type: int, src: "PX4 ROS domain = 10 + n (11, 12, 13), multi.swarm.px4_domain_base"}
+common:
+  UXRCE_DDS_CFG: {value: 102, type: int, src: "lab Q250: client on TELEM2 (the Jetson serial line)"}
+  SER_TEL2_BAUD: {value: 921600, type: int, src: "lab Q250; uav_up.sh UAV_BAUD 921600"}
+  UXRCE_DDS_SYNCT: {value: 0, type: int, src: "node clock = PX4 time, no time sync"}
+  THR_MDL_FAC: {value: 0.0, type: float, src: "lab Q250 0.0"}
+  COM_ARM_WO_GPS: {value: 1, type: int, src: "lab Q250: arm without GPS (Stabilized take-off is still possible)"}
+rc:                                  # FS-i6X 매핑 (lab Q250 과 같다). --no-rc 면 건드리지 않는다
+  RC_MAP_ROLL: {value: 1, type: int, src: lab Q250}
+  RC_MAP_PITCH: {value: 2, type: int, src: lab Q250}
+  RC_MAP_THROTTLE: {value: 3, type: int, src: lab Q250}
+  RC_MAP_YAW: {value: 4, type: int, src: lab Q250}
+  RC_MAP_ARM_SW: {value: 5, type: int, src: "lab Q250 (SWA = arm)"}
+  RC_MAP_OFFB_SW: {value: 6, type: int, src: "lab Q250 (SWB = OFFBOARD)"}
+  RC_MAP_FLTMODE: {value: 7, type: int, src: "lab Q250 (SWC = flight mode)"}
+  RC_MAP_KILL_SW: {value: 8, type: int, src: "lab Q250 (SWD = kill)"}

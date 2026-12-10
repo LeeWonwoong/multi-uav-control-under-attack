@@ -1,0 +1,30 @@
+# 선택 중간 단계: wiring A (acceleration setpoint. PX4 의 inversion, 자세, 각속도, allocation 을 그대로 쓴다).
+name: sitl_A
+target: isaac5_q250
+wiring: A
+controller: baseline_pd
+include:
+  vehicle: ../vehicle_isaac5_q250.yaml
+  position: ../position.yaml
+  attitude: ../attitude.yaml
+  cmd_filter: ../cmd_filter.yaml
+  attack: ../attack.yaml
+  trajectory: ../trajectory.yaml
+  node: ../node.yaml
+sim:
+  plant_vehicle: ../vehicle_isaac5_q250.yaml
+  plant_hz: 1000
+  duration: 60.0
+  seed: 0
+  ladder: false
+  start_p: [0.0, 0.0, -5.0]
+  start_yaw: 0.0
+  settle_s: 3.0
+  wind: {enable: false, mean_ned: [0.0, 0.0, 0.0], sigma: [0.0, 0.0, 0.0], tau: 2.0, c_drag: 0.0314}
+  diverge_m: 50.0
+ros:                         # shell 의 ROS_DOMAIN_ID 가 domain_id 와 다르면 main.py 가 --mode sitl 을 거부한다
+  domain_id: null            # = isaac5_q250 스택의 UXRCE_DDS_DOM_ID (미확인): 처음 한 번 채운다
+  localhost_only: true       # node 에 ROS_LOCALHOST_ONLY=1 (LAN discovery 없음). PX4 토픽이 안 보이면 false
+overrides:
+  node.pilot_surrogate.enable: true
+  trajectory.pattern: hover
