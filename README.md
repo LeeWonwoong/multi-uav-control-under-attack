@@ -5,8 +5,8 @@ Isaac Sim · Pegasus Simulator · PX4 기반 다중 쿼드로터 제어 프로�
 같은 제어 코드가 numpy 시뮬레이션, Isaac Sim SITL, Jetson companion 컴퓨터(실기)에서 그대로 돈다.
 
 <p align="center">
-  <img src="docs/figures/sitl_formation_sine_attack.png" width="900"><br>
-  <sub>[SITL] 3 대 ㄷ자 경로 + 세 기체 모두 sine attack. 왼쪽: game MPC 3D 궤적(빨간 상자 = 공격 구간). 오른쪽: 위치 제어기 4 종의 기체별 추적 오차.</sub>
+  <img src="docs/figures/isaac_sitl_three_uavs.jpg" width="820"><br>
+  <sub>[SITL] Isaac Sim 에서 3 대가 대형을 유지하며 비행하는 화면(왼쪽)과 지상국 터미널(오른쪽: 기체별 OFFBOARD 상태, sine attack 대상).</sub>
 </p>
 
 ## 주요 내용
@@ -21,18 +21,13 @@ Isaac Sim · Pegasus Simulator · PX4 기반 다중 쿼드로터 제어 프로�
 
 ## 시스템 구조
 
-```mermaid
-flowchart LR
-    REF["reference<br/>virtual leaders"] --> POS["position controller<br/>LQI · game MPC · SMC+DOB · H∞"]
-    POS -- "a_cmd" --> SUM(("+"))
-    ATK["attack w"] --> SUM
-    SUM -- "ā = a_cmd + w" --> INV["inversion<br/>thrust, attitude setpoint"]
-    INV --> ATT["attitude controller<br/>SMC+DOB · LQI · SDRE"]
-    ATT -- "thrust, torque" --> ALLOC["PX4 control allocator"]
-    INV -. "wiring att / A" .-> PX4ATT["PX4 attitude + rate loop"]
-    PX4ATT --> ALLOC
-    ALLOC --> MOT["motors"]
-```
+<p align="center">
+  <img src="docs/figures/control_loops.png" width="900">
+</p>
+
+- **Position loop (50 Hz)**: 기체 i 의 기준 r_i 는 virtual leader 와 이웃 기체의 평균이다(containment). 위치 제어기가 feedback u_fb 를 내고, feedforward u_ff 와 더한 가속도 명령에 공격 w_i 가 더해진다.
+- **Inversion**: 공격이 섞인 가속도 명령 ū_i 에서 추력 f_i 와 목표 자세 Θ_d 를 구하고, tracking differentiator 로 Θ_d 의 1 · 2 차 미분을 만든다.
+- **Attitude loop (100 Hz)**: 자세 제어기가 토크 τ_i 를 내고, 추력과 함께 PX4 control allocator 로 보낸다(wiring C). PX4 attitude 를 쓰는 구성(wiring A, att)에서는 이 단계를 PX4 가 맡는다.
 
 PX4 와의 연결 방식(`--wiring`)은 다섯 가지다.
 
@@ -44,13 +39,26 @@ PX4 와의 연결 방식(`--wiring`)은 다섯 가지다.
 | `C` | 위치 제어 + inversion + 자세 제어 | `VehicleThrustSetpoint` + `VehicleTorqueSetpoint` → PX4 control allocator |
 | `D` | C + 모터 분배 | `ActuatorMotors` (선택) |
 
-다중 기체 구성: 기체 n 의 PX4 는 ROS domain `10+n`(uXRCE-DDS), 기체 사이 상태 공유는 공용 domain 20 의 `/swarm/uav<n>/state`. 이륙 · hover · 착륙은 조종사가 하고, 세 기체가 OFFBOARD 에 들어가면 지상국 GO 로 동시에 출발한다.
+### 다중 기체 구성
+
+<p align="center">
+  <img src="docs/figures/system_architecture.png" width="900">
+</p>
+
+- 기체마다 Jetson Orin 에서 노드 하나(`swarm_main --uav n`)가 돈다. 한 프로세스 안에 DDS participant 가 둘이다: PX4 쪽 ROS domain `10+n`(MicroXRCEAgent, serial), 기체 사이 공용 domain `20`.
+- 기체 사이에는 `/swarm/uav<n>/state`(위치, 속도, feedforward 가속도, 비행 단계 등)만 오가고, 지상국은 `/swarm/cmd` 로 GO · hold · 공격 on/off 를 보낸다.
+- 이륙 · hover · 착륙은 기체마다 조종사(RC)가 하고, 세 기체가 OFFBOARD 에 들어가면 지상국 GO 로 동시에 출발한다.
 
 ## 결과
 
 근거 표기: **[실기]** 실제 비행 로그, **[SITL]** Isaac Sim SITL(조건마다 1 회 비행), **[모의]** 선형 모델 계산.
 
 ### 위치 제어기 비교 [SITL]
+
+<p align="center">
+  <img src="docs/figures/sitl_formation_sine_attack.png" width="900"><br>
+  <sub>[SITL] 3 대 ㄷ자 경로 + 세 기체 모두 sine attack. 왼쪽: game MPC 3D 궤적(빨간 상자 = 공격 구간). 오른쪽: 위치 제어기 4 종의 기체별 추적 오차.</sub>
+</p>
 
 3 대 세로 대형, ㄷ자 경로(앞 9 m → 오른쪽 6 m → 뒤 9 m, 임무 26 s). 센서 잡음은 실기 수준 프로필 × 0.75(실기 1 대 비행의 수평 오차 평균 0.23 m 와 SITL 0.21 m 가 같은 자릿수가 되는 값), GNSS 5 Hz, 이륙 뒤 compass off.
 공격은 세 기체 모두에 sine(|w| ≤ 1.0 m/s², 임무 11.3–21.0 s).
@@ -81,7 +89,15 @@ PX4 와의 연결 방식(`--wiring`)은 다섯 가지다.
   <sub>[SITL] 위치 LQI + 자세 SMC + DOB, 실측 loop delay 64 ms + 실기 trim torque 기록 재생 + sine attack.</sub>
 </p>
 
-## 폴더 구조
+## 코드 구조
+
+<p align="center">
+  <img src="docs/figures/software_structure.png" width="900">
+</p>
+
+모든 제어기는 `PositionController` / `AttitudeController` 인터페이스(`compute(state, ref, dt)`)를 따른다. 선형 상태 feedback 계열(LQR, LQI, H∞, game MPC)은 `LinearFeedback`, 자세 쪽은 `AttitudeFeedback` 을 공유하고, 어떤 제어기를 쓸지는 설정의 이름으로 고른다(`make_controllers()`). 이득 · 한계 · 주기는 모두 `config/*.yaml` 에 있다.
+
+### 폴더
 
 ```
 main.py                 단일 실행 진입점 (--mode numpy | sitl | field)
