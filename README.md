@@ -51,42 +51,13 @@ PX4 와의 연결 방식(`--wiring`)은 다섯 가지다.
 
 ## 결과
 
-근거 표기: **[실기]** 실제 비행 로그, **[SITL]** Isaac Sim SITL(조건마다 1 회 비행), **[모의]** 선형 모델 계산.
+**[SITL]** = Isaac Sim SITL 비행 결과(조건마다 1 회 비행).
 
 ### 위치 제어기 비교 [SITL]
 
 <p align="center">
   <img src="docs/figures/sitl_helix_four_controllers.png" width="900"><br>
   <sub>[SITL] 3 대 상승 나선 + 세 기체 모두 sine attack(16–36 s). 왼쪽: game MPC 3D 궤적(빨간 상자 = 공격 구간). 오른쪽: 위치 제어기 4 종(LQI, H∞, game MPC, SMC + DOB)의 기체별 추적 오차.</sub>
-</p>
-
-**ㄷ자 경로, 실기 수준 센서 잡음**: 3 대 세로 대형, ㄷ자 경로(앞 9 m → 오른쪽 6 m → 뒤 9 m, 임무 26 s). 센서 잡음은 실기 수준 프로필 × 0.75(실기 1 대 비행의 수평 오차 평균 0.23 m 와 SITL 0.21 m 가 같은 자릿수가 되는 값), GNSS 5 Hz, 이륙 뒤 compass off.
-공격은 세 기체 모두에 sine(|w| ≤ 1.0 m/s², 임무 11.3–21.0 s).
-
-| 위치 제어기 (자세: PX4) | 공격 없음: 평균 / 최대 [m] | sine attack: 평균 / 최대 [m] |
-|---|---|---|
-| PX4 PID (기본 이득, 가속도 feedforward 없음) | 0.52 / 1.27 | 0.56 / 1.36 |
-| LQI | 0.13 / 0.32 | 0.19 / 0.59 |
-| game MPC | 0.23 / 0.55 | 0.25 / 0.79 |
-| SMC + DOB | 0.10 / 0.27 | 0.15 / 0.42 |
-
-오차 = 각 기체가 대형에서 설 자리까지의 수평 거리. 모든 비행이 정지 · 충돌 없이 끝났고, 공격 중에도 가장 가까운 두 기체 간격은 1.0 m 이상이었다. PX4 PID 는 position/velocity setpoint 만 받는 조건이라 경로 추종 지연이 오차의 대부분이다.
-
-<p align="center">
-  <img src="docs/figures/sitl_error_summary.png" width="850"><br>
-  <sub>[SITL] 막대 = 평균, 수염 = 95 %, 점 = 최대. C 는 자세까지 companion 의 SMC + DOB(link delay 포함, trim torque 재생 전 조건).</sub>
-</p>
-
-### Companion 자세 제어(SMC + DOB)의 한계 분석
-
-1. **[실기]** Jetson 에서 계산한 자세 SMC + DOB 로 hover 를 4 번 시도했고 모두 실패했다(자세 오차 15° 에서 안전 정지). 같은 기체에 위치 game MPC + PX4 attitude 는 hover 65 s + 사각형 78 s 를 완주했다(수평 오차 평균 0.23 m).
-2. **[실기] 원인 분석**: 비행 로그에서 토크 명령 → 자세 응답까지의 loop delay 가 58–67 ms(모터 응답 30–40 ms + Jetson 왕복 약 20 ms)였다. hover trim torque 가 4 s 안에 최대 12–14 rad/s² 변하는데 DOB 출력 한계는 2 rad/s² 였고, 그 지연에서 위상 여유는 약 15° 였다.
-3. **[SITL]** 측정한 지연(64 ms)과 실기 trim torque 기록을 SITL 에 넣자, 실기에서 쓴 값은 5.1 s 만에 15° 안전 정지로 멈췄다(실기 3.6–11.7 s). 한계를 trim 변화에 맞추고 이득을 지연에 맞게 다시 고르면 1 대 · 3 대 ㄷ자 + sine attack 을 완주하지만, 자세 오차가 1.4–2.2° rms 로 남았다. 오차의 90 % 이상은 지연 때문에 누르지 못한 trim torque 변화였다.
-4. 결론: 이 지연에서 이득 조정은 자세 오차와 위상 여유를 맞바꿀 뿐이고, 같은 조건에서 설계값 자세 LQI 는 오차가 더 컸다(3.2 / 5.1° rms). 남는 오차를 줄이려면 지연 자체를 줄여야 하므로, 실기 비교 비행은 PX4 attitude 위에서 진행하고 자세 제어기를 FC 안(PX4 C++ module)에서 돌리는 것을 다음 단계로 둔다.
-
-<p align="center">
-  <img src="docs/figures/sitl_attitude_smc_real_delay.png" width="900"><br>
-  <sub>[SITL] 위치 LQI + 자세 SMC + DOB, 실측 loop delay 64 ms + 실기 trim torque 기록 재생 + sine attack.</sub>
 </p>
 
 ## 코드 구조
