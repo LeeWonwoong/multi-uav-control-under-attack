@@ -6,7 +6,7 @@ Isaac Sim · Pegasus Simulator · PX4 기반 다중 쿼드로터 제어 프로�
 
 <p align="center">
   <img src="docs/figures/isaac_sitl_three_uavs.jpg" width="820"><br>
-  <sub>[SITL] Isaac Sim 에서 3 대가 대형을 유지하며 비행하는 화면(왼쪽)과 지상국 터미널(오른쪽: 기체별 OFFBOARD 상태, sine attack 대상).</sub>
+  <sub>Isaac Sim SITL 에서 3 대가 대형을 유지하며 비행하는 화면(왼쪽)과 지상국 터미널(오른쪽: 기체별 OFFBOARD 상태, sine attack 대상).</sub>
 </p>
 
 ## 주요 내용
@@ -17,6 +17,7 @@ Isaac Sim · Pegasus Simulator · PX4 기반 다중 쿼드로터 제어 프로�
 - **다중 기체**: 기체마다 독립 ROS 2 노드. 이웃 상태는 공용 ROS domain 으로 주고받고, 지상국이 GO 와 공격 on/off 를 보낸다.
 - **Isaac Sim 다중 기체 launcher**: Pegasus 기반, 실기 Q250 에 맞춘 digital twin(관성, 추력-토크 결합, motor lag), 실기 수준 센서 잡음, Jetson–FC link delay 재현, 실기 trim torque 기록 재생.
 - **실기 도구**: Jetson 노드 실행, 지상국(GO · 공격 키 · 실시간 3D), 비행 기록 수집, FC 파라미터 확인.
+- **실기 리허설**: 실제 RC 조종기를 USB 로 Isaac SITL 에 연결해, 실기와 같은 명령 · 절차(조종기로 이륙 → OFFBOARD → 지상국 GO)로 비행을 연습한다.
 - **시험**: pytest 500 여 개(제어기 인터페이스, 타이밍, 안전 규칙, 노드 로직, 현장 스크립트).
 
 ## 시스템 구조
@@ -48,17 +49,6 @@ PX4 와의 연결 방식(`--wiring`)은 다섯 가지다.
 - 기체마다 Jetson Orin 에서 노드 하나(`swarm_main --uav n`)가 돈다. 한 프로세스 안에 DDS participant 가 둘이다: PX4 쪽 ROS domain `10+n`(MicroXRCEAgent, serial), 기체 사이 공용 domain `20`.
 - 기체 사이에는 `/swarm/uav<n>/state`(위치, 속도, feedforward 가속도, 비행 단계 등)만 오가고, 지상국은 `/swarm/cmd` 로 GO · hold · 공격 on/off 를 보낸다.
 - 이륙 · hover · 착륙은 기체마다 조종사(RC)가 하고, 세 기체가 OFFBOARD 에 들어가면 지상국 GO 로 동시에 출발한다.
-
-## 결과
-
-**[SITL]** = Isaac Sim SITL 비행 결과(조건마다 1 회 비행).
-
-### 위치 제어기 비교 [SITL]
-
-<p align="center">
-  <img src="docs/figures/sitl_helix_four_controllers.png" width="900"><br>
-  <sub>[SITL] 3 대 상승 나선 + 세 기체 모두 sine attack(16–36 s). 왼쪽: game MPC 3D 궤적(빨간 상자 = 공격 구간). 오른쪽: 위치 제어기 4 종(LQI, H∞, game MPC, SMC + DOB)의 기체별 추적 오차.</sub>
-</p>
 
 ## 코드 구조
 
@@ -125,6 +115,30 @@ python3 scripts/u_flight/analyze_run.py results/u_flight/<이름>
 
 다른 조합은 `scripts/run_isaac_swarm.py --help`(기체 수, 위치 · 자세 제어기, 공격, 센서 잡음, link delay 등).
 
+### 실기 리허설: USB 조종기 + Isaac Sim
+
+실제 RC 조종기(FlySky FS-i6X)를 USB 로 연결해 Isaac SITL 기체를 실기와 같은 절차로 날린다.
+
+- 조종기 입력은 MAVLink `RC_CHANNELS_OVERRIDE` 로 각 PX4 instance 에 들어가 실기 수신기와 같은 `input_rc → rc_update` 경로를 거친다. 그래서 arm(SWA), OFFBOARD(SWB), flight mode(SWC), kill(SWD), RC loss failsafe 가 실기 FC 와 같게 동작한다.
+- 기체마다 조종기 하나를 쓰고 USB 일련번호로 구분한다. 채널 배치는 실기 FC 의 `RC_MAP_*` 와 같다(`config/rc_bridge.yaml`, 다른 조종기는 `--setup` 으로 다시 잰다).
+- 기체 노드와 지상국은 실기에서 Jetson · 노트북에 치는 명령과 같은 스크립트를 `--sitl` 로 돌린다.
+
+```bash
+# 1. Isaac Sim + PX4 3 대 + XRCE agent 만 띄우고 기다린다 (기체 수는 비행 이름이 정한다)
+python3 scripts/run_isaac_swarm.py --nodes manual --flight VC --out results/rehearsal/VC
+
+# 2. 조종기 (처음 한 번: python3 -m ros2_pegasus_isaac.rc_bridge --setup)
+python3 -m ros2_pegasus_isaac.rc_bridge --js auto --n 3
+
+# 3. 기체마다 터미널 하나: 실기 Jetson 에서 치는 명령과 같다
+scripts/field/uav_up.sh 1 VC -pos mpc --sitl results/rehearsal/VC      # 2, 3 도 같게
+
+# 4. 지상국: g = GO, a / s = 공격 on / off, GO 때 실시간 3D 창
+scripts/field/ground.sh VC -pos mpc -k sine -a all --sitl results/rehearsal/VC
+```
+
+순서는 실기와 같다. 조종기로 기체마다 시동 → 이륙 → hover → OFFBOARD 로 넘기고, 세 기체가 준비되면 지상국 `g` 로 같이 출발한다. 비행이 끝나면 위치를 유지하고, 착륙은 사람이 한다. OFFBOARD 를 끄면 그 기체 노드가 끝나고 Isaac 은 그대로 떠 있어서, 한 번 띄운 채로 여러 비행을 이어서 할 수 있다. 남은 프로세스 정리는 `scripts/field/reset.sh`.
+
 ### 실기
 
 Jetson(기체마다) 과 지상 노트북 준비는 [`docs/FIELD_SETUP.md`](docs/FIELD_SETUP.md). 기체 주소는 `config/field_hosts.yaml` 에 채운다.
@@ -138,12 +152,6 @@ scripts/field/fetch.sh  <비행 이름> -pos <lqi|mpc|smc>      # 비행 기록 
 ```
 
 실기 안전 한계(토크, 기울기, abort 조건)는 `config/field_caps.yaml` 에 있고, field 모드는 `--set` 으로도 이 한계를 넘을 수 없다.
-
-## 한계와 다음 단계
-
-- SITL 결과는 조건마다 1 회 비행이다. 같은 조건을 두 번 비행한 경우 평균 오차 차이는 약 0.02 m 였다.
-- 실기 비행은 1 대(위치 game MPC + PX4 attitude)까지 했다. 3 대 실기 비행은 PX4 attitude + 위치 제어기별로 진행 예정이다.
-- 자세 SMC + DOB 의 PX4 내부(C++ module) 구현은 아직 하지 않았다.
 
 ## 출처
 
