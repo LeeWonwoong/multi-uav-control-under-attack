@@ -56,11 +56,11 @@ PX4 와의 연결 방식(`--wiring`)은 다섯 가지다.
 ### 위치 제어기 비교 [SITL]
 
 <p align="center">
-  <img src="docs/figures/sitl_formation_sine_attack.png" width="900"><br>
-  <sub>[SITL] 3 대 ㄷ자 경로 + 세 기체 모두 sine attack. 왼쪽: game MPC 3D 궤적(빨간 상자 = 공격 구간). 오른쪽: 위치 제어기 4 종의 기체별 추적 오차.</sub>
+  <img src="docs/figures/sitl_helix_four_controllers.png" width="900"><br>
+  <sub>[SITL] 3 대 상승 나선 + 세 기체 모두 sine attack(16–36 s). 왼쪽: game MPC 3D 궤적(빨간 상자 = 공격 구간). 오른쪽: 위치 제어기 4 종(LQI, H∞, game MPC, SMC + DOB)의 기체별 추적 오차.</sub>
 </p>
 
-3 대 세로 대형, ㄷ자 경로(앞 9 m → 오른쪽 6 m → 뒤 9 m, 임무 26 s). 센서 잡음은 실기 수준 프로필 × 0.75(실기 1 대 비행의 수평 오차 평균 0.23 m 와 SITL 0.21 m 가 같은 자릿수가 되는 값), GNSS 5 Hz, 이륙 뒤 compass off.
+**ㄷ자 경로, 실기 수준 센서 잡음**: 3 대 세로 대형, ㄷ자 경로(앞 9 m → 오른쪽 6 m → 뒤 9 m, 임무 26 s). 센서 잡음은 실기 수준 프로필 × 0.75(실기 1 대 비행의 수평 오차 평균 0.23 m 와 SITL 0.21 m 가 같은 자릿수가 되는 값), GNSS 5 Hz, 이륙 뒤 compass off.
 공격은 세 기체 모두에 sine(|w| ≤ 1.0 m/s², 임무 11.3–21.0 s).
 
 | 위치 제어기 (자세: PX4) | 공격 없음: 평균 / 최대 [m] | sine attack: 평균 / 최대 [m] |
